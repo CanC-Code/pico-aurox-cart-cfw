@@ -19,6 +19,7 @@ enum {
 
 typedef struct bus_cache_s {
   bool     has_cached_probe;
+  uint8_t  remap_pi;
   uint8_t  last_cart_state;
   uint32_t last_header_word0;
   uint32_t last_header_crc32;
@@ -130,7 +131,7 @@ static uint32_t read_word32_at(uint32_t addr, bool remap_pi) {
 }
 
 static void issue_read_array_reset(bool remap_pi) {
-  /* Non-destructive return to read-array mode (0xF0 / 0xFF) without /WE */
+  /* Non-destructive return to read-array mode without /WE */
   (void)read_word16_at(0x10000000u, remap_pi);
   release_bus_to_safe_idle();
 }
@@ -156,10 +157,14 @@ void bus_n64_probe_cart_state(uint8_t *out_cart_state,
                               uint32_t *out_header_crc32) {
   bus_n64_init_safe();
 
+  bool remap = false;
   uint32_t w0 = read_word32_at(0x10000000u, false);
-  bool remap = (w0 != N64_HDR_MAGIC_BE);
-  if (remap) {
-    w0 = read_word32_at(0x10000000u, true);
+  if (w0 != N64_HDR_MAGIC_BE) {
+    uint32_t w0_remap = read_word32_at(0x10000000u, true);
+    if (w0_remap == N64_HDR_MAGIC_BE) {
+      w0 = w0_remap;
+      remap = true;
+    }
   }
   issue_read_array_reset(remap);
 
@@ -176,11 +181,13 @@ void bus_n64_probe_cart_state(uint8_t *out_cart_state,
 
     uint32_t crc = bus_crc32(hdr_buf, sizeof(hdr_buf));
     s_bus_cache.has_cached_probe = true;
+    s_bus_cache.remap_pi = remap ? 1u : 0u;
     s_bus_cache.last_cart_state = CART_STATE_IDENTIFIED;
     s_bus_cache.last_header_word0 = w0;
     s_bus_cache.last_header_crc32 = crc;
   } else {
     /* Do not block or halt on missing/unrecognized cart; report CART_STATE_NONE */
+    s_bus_cache.remap_pi = 0u;
     s_bus_cache.last_cart_state = CART_STATE_NONE;
     s_bus_cache.last_header_word0 = 0u;
     s_bus_cache.last_header_crc32 = 0u;
@@ -209,6 +216,7 @@ uint8_t bus_n64_verify_original(n64p_verify_rsp_t *out_rsp) {
   uint32_t crc = 0u;
   bus_n64_probe_cart_state(&state, &w0, &crc);
 
+  bool remap = (s_bus_cache.remap_pi != 0u);
   out_rsp->cart_state = state;
   out_rsp->header_word0 = w0;
   out_rsp->header_crc32 = crc;
@@ -216,9 +224,8 @@ uint8_t bus_n64_verify_original(n64p_verify_rsp_t *out_rsp) {
     return STATUS_ERR_NO_CART;
   }
 
-  /* Read-only MaskROM vs. CFI/repro check ending in read-array mode */
-  uint16_t after_reset = read_word16_at(0x10000000u, false);
-  issue_read_array_reset(false);
+  uint16_t after_reset = read_word16_at(0x10000000u, remap);
+  issue_read_array_reset(remap);
   out_rsp->is_original_maskrom = (after_reset == (uint16_t)(w0 >> 16)) ? 1u : 0u;
   out_rsp->cfi_detected = s_bus_cache.cfi_present;
   return STATUS_OK;
@@ -231,8 +238,8 @@ uint8_t bus_n64_probe_flash(n64p_flash_probe_rsp_t *out_rsp) {
   }
   memset(out_rsp, 0, sizeof(*out_rsp));
 
-  /* Always leave target in read-array mode and preserve prior capabilities on retry */
-  issue_read_array_reset(false);
+  bool remap = (s_bus_cache.remap_pi != 0u);
+  issue_read_array_reset(remap);
   out_rsp->read_array_restored = 1u;
   out_rsp->cfi_present = s_bus_cache.cfi_present;
   memcpy(out_rsp->cfi_id_bytes, s_bus_cache.cfi_id_bytes, sizeof(out_rsp->cfi_id_bytes));
@@ -260,20 +267,21 @@ uint8_t bus_n64_read_range(uint8_t region, uint32_t offset,
     return STATUS_ERR_NO_CART;
   }
 
+  bool remap = (s_bus_cache.remap_pi != 0u);
   uint32_t base = (region == 0u) ? (0x10000000u + offset) : (0x08000000u + offset);
   uint16_t i = 0u;
   while ((uint16_t)(i + 1u) < len) {
-    uint16_t word = read_word16_at(base + i, false);
+    uint16_t word = read_word16_at(base + i, remap);
     dst[i] = (uint8_t)(word >> 8);
     dst[i + 1u] = (uint8_t)(word & 0xFFu);
     i = (uint16_t)(i + 2u);
   }
   if (i < len) {
-    uint16_t word = read_word16_at(base + i, false);
+    uint16_t word = read_word16_at(base + i, remap);
     dst[i] = (uint8_t)(word >> 8);
     i = (uint16_t)(i + 1u);
   }
-  issue_read_array_reset(false);
+  issue_read_array_reset(remap);
   if (out_len != NULL) {
     *out_len = i;
   }
