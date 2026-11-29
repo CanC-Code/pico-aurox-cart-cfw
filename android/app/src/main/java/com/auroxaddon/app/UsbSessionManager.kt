@@ -4,6 +4,7 @@ import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.ParcelFileDescriptor
+import java.io.File
 
 data class DiscoveredUsbNode(
   val deviceName: String,
@@ -12,6 +13,11 @@ data class DiscoveredUsbNode(
   val productId: Int,
   val isRp2040Bootloader: Boolean
 )
+
+enum class FirmwareTarget {
+  CUSTOM_DUMPER,
+  FACTORY_AUROX
+}
 
 object UsbSessionManager {
   const val VID_RASPBERRY_PI: Int = 0x2E8A
@@ -72,6 +78,31 @@ object UsbSessionManager {
       timeoutMs = 1000
     )
     return if (read > 0) rxBuf.copyOf(read) else null
+  }
+
+  fun sendRebootBootsel(fd: Int, seq: Int = 2): Boolean {
+    val frame = NativeUsbBridge.buildPacket(
+      cmd = NativeUsbBridge.CMD_REBOOT_BOOTSEL,
+      seq = seq,
+      payload = null
+    ) ?: return false
+
+    val written = NativeUsbBridge.bulkTransfer(
+      fd = fd,
+      endpoint = NativeUsbBridge.EP_VENDOR_OUT,
+      buffer = frame,
+      length = frame.size,
+      timeoutMs = 1000
+    )
+    return written == frame.size
+  }
+
+  fun stageFirmwareAsset(context: Context, target: FirmwareTarget): File? {
+    val assetName = when (target) {
+      FirmwareTarget.CUSTOM_DUMPER -> Uf2AssetManager.CUSTOM_UF2_ASSET
+      FirmwareTarget.FACTORY_AUROX -> Uf2AssetManager.FACTORY_UF2_ASSET
+    }
+    return Uf2AssetManager.stageAssetToCache(context, assetName)
   }
 
   private fun resolveDevfsPath(device: UsbDevice): String? {
