@@ -213,18 +213,18 @@ class MainActivity : AppCompatActivity() {
 
   private fun decodeInfoSummary(raw: ByteArray): String {
     val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
-    // Header is 12 bytes + 1 status byte + n64p_info_rsp_s (16 bytes) = 29 bytes
-    if (raw.size < 29) {
+    // Header is 16 bytes + 1 status byte + n64p_info_rsp_s (16 bytes) = 33 bytes
+    if (raw.size < 33) {
       return "GET_INFO raw ${raw.size} B"
     }
-    val status = raw[12].toInt() and 0xFF
-    val fwMaj = raw[13].toInt() and 0xFF
-    val fwMin = raw[14].toInt() and 0xFF
-    val fwPat = raw[15].toInt() and 0xFF
-    val hwRev = raw[16].toInt() and 0xFF
-    val cartState = raw[17].toInt() and 0xFF
-    val weArmed = raw[18].toInt() and 0xFF
-    val hdrCrc = buf.getInt(25)
+    val status = raw[16].toInt() and 0xFF
+    val fwMaj = raw[17].toInt() and 0xFF
+    val fwMin = raw[18].toInt() and 0xFF
+    val fwPat = raw[19].toInt() and 0xFF
+    val hwRev = raw[20].toInt() and 0xFF
+    val cartState = raw[21].toInt() and 0xFF
+    val weArmed = raw[22].toInt() and 0xFF
+    val hdrCrc = buf.getInt(29)
     activeCartIdentified = (cartState == 2)
     activeCartHeaderCrc = hdrCrc
     return "status=$status fw=$fwMaj.$fwMin.$fwPat hw=$hwRev cart=$cartState weArmed=$weArmed crc=0x${Integer.toHexString(hdrCrc)}"
