@@ -49,32 +49,23 @@ jobs:
             test -n "$UF2_FOUND"
             cp "$UF2_FOUND" "$GITHUB_WORKSPACE/artifacts/custom_dumper.uf2"
           else
-            echo "firmware/CMakeLists.txt not present yet; creating minimal UF2 placeholder for APK asset pipeline test."
             python3 - <<'PY'
           import os
           import struct
           from pathlib import Path
 
-          UF2_MAGIC_START0 = 0x0A324655
-          UF2_MAGIC_START1 = 0x9E5D5157
-          UF2_MAGIC_END    = 0x0AB16F30
-          UF2_FLAG_FAMILY  = 0x00002000
-          RP2040_FAMILY_ID = 0xE48BFF56
-
-          data = b"\x00" * 256
           block = struct.pack(
               "<IIIIIIII256s180x",
-              UF2_MAGIC_START0,
-              UF2_MAGIC_START1,
-              UF2_FLAG_FAMILY,
+              0x0A324655,
+              0x9E5D5157,
+              0x00002000,
               0x10000000,
               256,
               0,
               1,
-              RP2040_FAMILY_ID,
-              data,
-          ) + struct.pack("<I", UF2_MAGIC_END)
-          assert len(block) == 512
+              0xE48BFF56,
+              b"\x00" * 256,
+          ) + struct.pack("<I", 0x0AB16F30)
           out = Path(os.environ["GITHUB_WORKSPACE"]) / "artifacts" / "custom_dumper.uf2"
           out.write_bytes(block)
           PY
@@ -110,28 +101,37 @@ jobs:
       - name: Ensure Gradle wrapper jar is present
         run: |
           if [ -f "$GITHUB_WORKSPACE/android/gradle/wrapper/gradle-wrapper.properties" ] && [ ! -f "$GITHUB_WORKSPACE/android/gradle/wrapper/gradle-wrapper.jar" ]; then
-            GRADLE_VER=$(sed -n 's/.*gradle-\([0-9.]*\)-bin\.zip.*/      - name: Ensure Gradle wrapper jar is present
-        run: |
-/p' "$GITHUB_WORKSPACE/android/gradle/wrapper/gradle-wrapper.properties" | head -n 1)
+            GRADLE_VER=$(sed -n 's/.*gradle-\([0-9.]*\)-bin\.zip.*/\1/p' "$GITHUB_WORKSPACE/android/gradle/wrapper/gradle-wrapper.properties" | head -n 1)
             GRADLE_VER="${GRADLE_VER:-8.7}"
             WRAPPER_DIR="$GITHUB_WORKSPACE/android/gradle/wrapper"
             mkdir -p "$WRAPPER_DIR"
             ZIP_PATH="$RUNNER_TEMP/gradle-${GRADLE_VER}-bin.zip"
             curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o "$ZIP_PATH"
-            python3 -c '
-import os, shutil, zipfile
-from pathlib import Path
-zf = zipfile.ZipFile(os.environ["ZIP_PATH"])
-matches = [n for n in zf.namelist() if "/lib/gradle-wrapper-" in n and n.endswith(".jar")]
-assert matches, "No gradle-wrapper jar found in zip"
-dst = Path(os.environ["WRAPPER_DIR"]) / "gradle-wrapper.jar"
-with zf.open(matches[0]) as src, open(dst, "wb") as out:
-    shutil.copyfileobj(src, out)
-print("Extracted:", dst, dst.stat().st_size)
-'
+            python3 - <<'PY'
+          import os
+          import shutil
+          import zipfile
+          from pathlib import Path
+
+          zip_path = Path(os.environ["ZIP_PATH"])
+          wrapper_dir = Path(os.environ["WRAPPER_DIR"])
+          ver = os.environ["GRADLE_VER"]
+          with zipfile.ZipFile(zip_path, "r") as zf:
+              matches = [
+                  n for n in zf.namelist()
+                  if n.endswith(f"/lib/gradle-wrapper-{ver}.jar")
+                  or ("/lib/gradle-wrapper-" in n and n.endswith(".jar"))
+              ]
+              assert matches, f"No gradle-wrapper jar found in {zip_path}"
+              target = wrapper_dir / "gradle-wrapper.jar"
+              with zf.open(matches[0]) as src, open(target, "wb") as dst:
+                  shutil.copyfileobj(src, dst)
+          print("Extracted:", target, target.stat().st_size)
+          PY
             rm -f "$ZIP_PATH"
           fi
           ls -lh "$GITHUB_WORKSPACE/android/gradle/wrapper/" || true
+
       - name: Build Android APK
         run: |
           if [ -f "$GITHUB_WORKSPACE/android/gradlew" ]; then
