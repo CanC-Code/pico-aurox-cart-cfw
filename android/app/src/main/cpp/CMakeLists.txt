@@ -9,7 +9,7 @@ add_library(n64p_jni SHARED
 )
 
 target_include_directories(n64p_jni PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}/../../../../shared/include
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../shared/include
 )
 
 find_library(log-lib log)
