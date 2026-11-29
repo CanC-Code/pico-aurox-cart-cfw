@@ -6,7 +6,7 @@ import androidx.annotation.Keep
 import java.io.File
 import kotlin.system.exitProcess
 
-class UsbBridgeService : IUsbBridgeService.Stub() {
+class UsbBridgeService : IUsbBridgeService.Stub {
 
   @Keep
   constructor() : super()
