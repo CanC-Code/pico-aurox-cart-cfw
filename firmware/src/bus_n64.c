@@ -239,7 +239,47 @@ uint8_t bus_n64_probe_flash(n64p_flash_probe_rsp_t *out_rsp) {
   }
   memset(out_rsp, 0, sizeof(*out_rsp));
 
+  if (s_bus_cache.last_cart_state != CART_STATE_IDENTIFIED) {
+    uint8_t st = CART_STATE_NONE;
+    bus_n64_probe_cart_state(&st, NULL, NULL);
+    if (st != CART_STATE_IDENTIFIED) {
+      out_rsp->read_array_restored = 1u;
+      return STATUS_ERR_NO_CART;
+    }
+  }
+
   bool remap = (s_bus_cache.remap_pi != 0u);
+
+  /* Read-only CFI query signature check at word offsets 0x10..0x12 ('Q','R','Y') */
+  uint16_t q0 = read_word16_at(0x10000020u, remap);
+  uint16_t q1 = read_word16_at(0x10000022u, remap);
+  uint16_t q2 = read_word16_at(0x10000024u, remap);
+  if ((q0 & 0xFFu) == 'Q' && (q1 & 0xFFu) == 'R' && (q2 & 0xFFu) == 'Y') {
+    uint16_t sz_pow2 = read_word16_at(0x1000004Eu, remap) & 0xFFu;
+    uint16_t wb_pow2 = read_word16_at(0x10000054u, remap) & 0xFFu;
+    uint16_t blk_cnt_lo = read_word16_at(0x1000005Au, remap) & 0xFFu;
+    uint16_t blk_cnt_hi = read_word16_at(0x1000005Cu, remap) & 0xFFu;
+    uint16_t blk_sz_lo = read_word16_at(0x1000005Eu, remap) & 0xFFu;
+    uint16_t blk_sz_hi = read_word16_at(0x10000060u, remap) & 0xFFu;
+
+    s_bus_cache.cfi_present = 1u;
+    s_bus_cache.cfi_id_bytes[0] = (uint8_t)(q0 & 0xFFu);
+    s_bus_cache.cfi_id_bytes[1] = (uint8_t)(q1 & 0xFFu);
+    s_bus_cache.cfi_id_bytes[2] = (uint8_t)(q2 & 0xFFu);
+    s_bus_cache.capacity_bytes = (sz_pow2 >= 16u && sz_pow2 <= 28u) ? (1u << sz_pow2) : 0u;
+    uint32_t blk_units = ((uint32_t)blk_sz_hi << 8) | (uint32_t)blk_sz_lo;
+    (void)blk_cnt_lo;
+    (void)blk_cnt_hi;
+    s_bus_cache.erase_block_bytes = blk_units * 256u;
+    s_bus_cache.write_buf_bytes = (wb_pow2 > 0u && wb_pow2 <= 12u) ? (1u << wb_pow2) : 0u;
+  } else {
+    s_bus_cache.cfi_present = 0u;
+    memset(s_bus_cache.cfi_id_bytes, 0, sizeof(s_bus_cache.cfi_id_bytes));
+    s_bus_cache.capacity_bytes = 0u;
+    s_bus_cache.erase_block_bytes = 0u;
+    s_bus_cache.write_buf_bytes = 0u;
+  }
+
   issue_read_array_reset(remap);
   out_rsp->read_array_restored = 1u;
   out_rsp->cfi_present = s_bus_cache.cfi_present;
@@ -248,10 +288,6 @@ uint8_t bus_n64_probe_flash(n64p_flash_probe_rsp_t *out_rsp) {
   out_rsp->erase_block_bytes = s_bus_cache.erase_block_bytes;
   out_rsp->write_buf_bytes = s_bus_cache.write_buf_bytes;
   out_rsp->protected_sectors = s_bus_cache.protected_sectors;
-
-  if (s_bus_cache.last_cart_state != CART_STATE_IDENTIFIED) {
-    return STATUS_ERR_NO_CART;
-  }
   return STATUS_OK;
 }
 

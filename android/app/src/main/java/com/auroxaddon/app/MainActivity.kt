@@ -60,6 +60,21 @@ class MainActivity : AppCompatActivity() {
       updateUi()
     }
 
+    findViewById<Button>(R.id.btnVerifyCart).setOnClickListener {
+      runVerifyCartOnce()
+      updateUi()
+    }
+
+    findViewById<Button>(R.id.btnProbeFlash).setOnClickListener {
+      runProbeFlashOnce()
+      updateUi()
+    }
+
+    findViewById<Button>(R.id.btnDumpHeader).setOnClickListener {
+      runDumpHeaderOnce()
+      updateUi()
+    }
+
     findViewById<Button>(R.id.btnStageCustomUf2).setOnClickListener {
       val staged = UsbSessionManager.stageFirmwareAsset(this, FirmwareTarget.CUSTOM_DUMPER)
       lastActionMessage = if (staged != null) {
@@ -161,46 +176,98 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
-  private fun runGetInfoOnce() {
+  private fun openVendorFd(): android.os.ParcelFileDescriptor? {
     val svc = bridgeService ?: run {
       lastActionMessage = "UsbBridgeService not bound"
-      return
+      return null
     }
     val target = UsbSessionManager.findCandidateDevices(this)
       .firstOrNull { !it.isRp2040Bootloader }
       ?: run {
         lastActionMessage = "No non-BOOTSEL USB device connected"
-        return
+        return null
       }
-    val pfd = UsbSessionManager.openDeviceFd(svc, target) ?: run {
+    return UsbSessionManager.openDeviceFd(svc, target) ?: run {
       lastActionMessage = "Failed to open USB FD via Shizuku"
-      return
+      null
     }
+  }
+
+  private fun runGetInfoOnce() {
+    val pfd = openVendorFd() ?: return
     pfd.use {
       val rsp = UsbSessionManager.sendGetInfo(it.fd, seq = 1)
-      lastActionMessage = if (rsp != null && rsp.size >= 13) {
+      lastActionMessage = if (rsp != null && rsp.size >= 17) {
         decodeInfoSummary(rsp)
       } else {
-        "GET_INFO timed out or returned short frame (${rsp?.size ?: 0} B)"
+        "GET_INFO failed or timed out (${rsp?.size ?: 0} B)"
+      }
+    }
+  }
+
+  private fun runVerifyCartOnce() {
+    val pfd = openVendorFd() ?: return
+    pfd.use {
+      val rsp = UsbSessionManager.sendVerifyOriginal(it.fd, seq = 5)
+      if (rsp == null || rsp.size < 33) {
+        lastActionMessage = "VERIFY_ORIGINAL failed (${rsp?.size ?: 0} B)"
+        return
+      }
+      val status = rsp[16].toInt() and 0xFF
+      val cartState = rsp[17].toInt() and 0xFF
+      val isOrig = rsp[18].toInt() and 0xFF
+      val cfi = rsp[19].toInt() and 0xFF
+      val buf = ByteBuffer.wrap(rsp).order(ByteOrder.LITTLE_ENDIAN)
+      val hdrCrc = buf.getInt(25)
+      activeCartIdentified = (status == 0 && cartState == 2)
+      activeCartHeaderCrc = hdrCrc
+      lastActionMessage = "VERIFY status=$status cart=$cartState orig=$isOrig cfi=$cfi crc=0x${Integer.toHexString(hdrCrc)}"
+    }
+  }
+
+  private fun runProbeFlashOnce() {
+    val pfd = openVendorFd() ?: return
+    pfd.use {
+      val rsp = UsbSessionManager.sendProbeFlash(it.fd, seq = 6)
+      if (rsp == null || rsp.size < 37) {
+        lastActionMessage = "PROBE_FLASH failed (${rsp?.size ?: 0} B)"
+        return
+      }
+      val status = rsp[16].toInt() and 0xFF
+      val cfiPresent = rsp[17].toInt() and 0xFF
+      val buf = ByteBuffer.wrap(rsp).order(ByteOrder.LITTLE_ENDIAN)
+      val capBytes = buf.getInt(21)
+      val blkBytes = buf.getInt(25)
+      lastActionMessage = "PROBE status=$status cfi=$cfiPresent cap=${capBytes}B blk=${blkBytes}B"
+    }
+  }
+
+  private fun runDumpHeaderOnce() {
+    val pfd = openVendorFd() ?: return
+    pfd.use {
+      val rsp = UsbSessionManager.sendReadRange(it.fd, seq = 7, region = 0, offset = 0, length = 64)
+      if (rsp == null || rsp.size < 17) {
+        lastActionMessage = "READ_RANGE failed (${rsp?.size ?: 0} B)"
+        return
+      }
+      val status = rsp[16].toInt() and 0xFF
+      if (status != 0 || rsp.size < 81) {
+        lastActionMessage = "READ_RANGE status=$status (no cart or short read: ${rsp.size} B)"
+        return
+      }
+      val headerBytes = rsp.copyOfRange(17, 81)
+      val rec = WriteGuardManager.writeVerifiedBackup(this, "cart_header_64b", headerBytes)
+      if (rec != null) {
+        verifiedBackup = rec
+        lastActionMessage = "Backed up 64B header (${rec.sha256Hex.take(12)}...)"
+      } else {
+        lastActionMessage = "Header backup SHA-256 verification failed"
       }
     }
   }
 
   private fun runRebootBootselOnce() {
-    val svc = bridgeService ?: run {
-      lastActionMessage = "UsbBridgeService not bound"
-      return
-    }
-    val target = UsbSessionManager.findCandidateDevices(this)
-      .firstOrNull { !it.isRp2040Bootloader }
-      ?: run {
-        lastActionMessage = "No non-BOOTSEL USB device connected"
-        return
-      }
-    val pfd = UsbSessionManager.openDeviceFd(svc, target) ?: run {
-      lastActionMessage = "Failed to open USB FD via Shizuku"
-      return
-    }
+    val pfd = openVendorFd() ?: return
     pfd.use {
       val ok = UsbSessionManager.sendRebootBootsel(it.fd, seq = 2)
       lastActionMessage = if (ok) {
@@ -213,7 +280,6 @@ class MainActivity : AppCompatActivity() {
 
   private fun decodeInfoSummary(raw: ByteArray): String {
     val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
-    // Header is 16 bytes + 1 status byte + n64p_info_rsp_s (16 bytes) = 33 bytes
     if (raw.size < 33) {
       return "GET_INFO raw ${raw.size} B"
     }

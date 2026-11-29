@@ -12,3 +12,6 @@ android/app/src/main/assets/*.uf2
 .idea/
 *.iml
 .DS_Store
+
+# Downloaded CI artifacts
+ci-artifacts/

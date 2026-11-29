@@ -30,6 +30,27 @@
         android:text="Query Device (CMD_GET_INFO)" />
 
     <Button
+        android:id="@+id/btnVerifyCart"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Verify Cart (CMD_VERIFY_ORIGINAL)" />
+
+    <Button
+        android:id="@+id/btnProbeFlash"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Probe Flash CFI (CMD_PROBE_FLASH)" />
+
+    <Button
+        android:id="@+id/btnDumpHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Backup Header 64B (CMD_READ_RANGE)" />
+
+    <Button
         android:id="@+id/btnStageCustomUf2"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

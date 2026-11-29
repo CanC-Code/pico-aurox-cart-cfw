@@ -29,6 +29,34 @@ uint32_t crc32_ieee(const uint8_t *data, size_t len) {
 
 extern "C" {
 
+JNIEXPORT jint JNICALL
+Java_com_auroxaddon_app_NativeUsbBridge_claimInterface(
+    JNIEnv * /* env */,
+    jobject /* thiz */,
+    jint fd,
+    jint interface_number) {
+  if (fd < 0 || interface_number < 0) {
+    return -EINVAL;
+  }
+  unsigned int intf = static_cast<unsigned int>(interface_number);
+  int rc = ioctl(fd, USBDEVFS_CLAIMINTERFACE, &intf);
+  return (rc < 0) ? -errno : 0;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_auroxaddon_app_NativeUsbBridge_releaseInterface(
+    JNIEnv * /* env */,
+    jobject /* thiz */,
+    jint fd,
+    jint interface_number) {
+  if (fd < 0 || interface_number < 0) {
+    return -EINVAL;
+  }
+  unsigned int intf = static_cast<unsigned int>(interface_number);
+  int rc = ioctl(fd, USBDEVFS_RELEASEINTERFACE, &intf);
+  return (rc < 0) ? -errno : 0;
+}
+
 JNIEXPORT jbyteArray JNICALL
 Java_com_auroxaddon_app_NativeUsbBridge_buildPacket(
     JNIEnv *env,
