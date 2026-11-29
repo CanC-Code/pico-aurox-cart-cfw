@@ -198,14 +198,20 @@ static void handle_packet(proto_state_t *state, uint32_t now_ms,
       break;
     }
     case CMD_ERASE_BLOCK:
-    case CMD_WRITE_BUF:
-    default: {
-      if (state->we_armed != WRITE_LOCK_ARMED &&
-          (hdr->cmd == CMD_ERASE_BLOCK || hdr->cmd == CMD_WRITE_BUF)) {
+    case CMD_WRITE_BUF: {
+      if (state->cart_state != CART_STATE_IDENTIFIED) {
+        disarm_write_internal(state);
+        send_response(hdr->cmd, hdr->seq, STATUS_ERR_NO_CART, NULL, 0u);
+      } else if (state->we_armed != WRITE_LOCK_ARMED) {
         send_response(hdr->cmd, hdr->seq, STATUS_ERR_LOCKED, NULL, 0u);
       } else {
         send_response(hdr->cmd, hdr->seq, STATUS_ERR_BAD_REQ, NULL, 0u);
       }
+      break;
+    }
+
+    default: {
+      send_response(hdr->cmd, hdr->seq, STATUS_ERR_BAD_REQ, NULL, 0u);
       break;
     }
   }
@@ -222,7 +228,7 @@ void proto_init(proto_state_t *state, uint32_t now_ms) {
 void proto_tick(proto_state_t *state, uint32_t now_ms) {
   if (state->we_armed == WRITE_LOCK_ARMED) {
     int32_t diff = (int32_t)(now_ms - state->arm_deadline_ms);
-    if (diff >= 0) {
+    if (diff >= 0 || state->cart_state != CART_STATE_IDENTIFIED) {
       disarm_write_internal(state);
     }
   }
