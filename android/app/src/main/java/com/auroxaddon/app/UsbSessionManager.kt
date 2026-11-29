@@ -97,6 +97,53 @@ object UsbSessionManager {
     return written == frame.size
   }
 
+
+  fun sendArmWrite(
+    fd: Int,
+    seq: Int,
+    cartHeaderCrc: Int,
+    timeoutMs: Int = WriteGuardManager.DEFAULT_TIMEOUT_MS
+  ): Boolean {
+    val payload = java.nio.ByteBuffer.allocate(12)
+      .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+      .putInt(WriteGuardManager.ARM_MAGIC)
+      .putInt(cartHeaderCrc)
+      .putInt(timeoutMs)
+      .array()
+
+    val frame = NativeUsbBridge.buildPacket(
+      cmd = WriteGuardManager.CMD_ARM_WRITE,
+      seq = seq,
+      payload = payload
+    ) ?: return false
+
+    val written = NativeUsbBridge.bulkTransfer(
+      fd = fd,
+      endpoint = NativeUsbBridge.EP_VENDOR_OUT,
+      buffer = frame,
+      length = frame.size,
+      timeoutMs = 1000
+    )
+    return written == frame.size
+  }
+
+  fun sendDisarmWrite(fd: Int, seq: Int): Boolean {
+    val frame = NativeUsbBridge.buildPacket(
+      cmd = WriteGuardManager.CMD_DISARM_WRITE,
+      seq = seq,
+      payload = null
+    ) ?: return false
+
+    val written = NativeUsbBridge.bulkTransfer(
+      fd = fd,
+      endpoint = NativeUsbBridge.EP_VENDOR_OUT,
+      buffer = frame,
+      length = frame.size,
+      timeoutMs = 1000
+    )
+    return written == frame.size
+  }
+
   fun stageFirmwareAsset(context: Context, target: FirmwareTarget): File? {
     val assetName = when (target) {
       FirmwareTarget.CUSTOM_DUMPER -> Uf2AssetManager.CUSTOM_UF2_ASSET
