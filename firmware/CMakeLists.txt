@@ -15,6 +15,7 @@ pico_sdk_init()
 add_executable(pico_aurox_cart_cfw
   src/main.c
   src/usb_descriptors.c
+  src/protocol_handler.c
 )
 
 target_include_directories(pico_aurox_cart_cfw PRIVATE
