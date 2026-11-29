@@ -1,4 +1,5 @@
 #include "protocol_handler.h"
+#include "bus_n64.h"
 
 #include <string.h>
 #include "hardware/gpio.h"
@@ -162,9 +163,40 @@ static void handle_packet(proto_state_t *state, uint32_t now_ms,
       break;
     }
 
-    case CMD_VERIFY_ORIGINAL:
-    case CMD_PROBE_FLASH:
-    case CMD_READ_RANGE:
+    case CMD_VERIFY_ORIGINAL: {
+      n64p_verify_rsp_t rsp;
+      uint8_t st = bus_n64_verify_original(&rsp);
+      state->cart_state = rsp.cart_state;
+      state->header_word0 = rsp.header_word0;
+      state->header_crc32 = rsp.header_crc32;
+      send_response(hdr->cmd, hdr->seq, st, &rsp, (uint16_t)sizeof(rsp));
+      break;
+    }
+
+    case CMD_PROBE_FLASH: {
+      n64p_flash_probe_rsp_t rsp;
+      uint8_t st = bus_n64_probe_flash(&rsp);
+      send_response(hdr->cmd, hdr->seq, st, &rsp, (uint16_t)sizeof(rsp));
+      break;
+    }
+
+    case CMD_READ_RANGE: {
+      if (hdr->payload_len != sizeof(n64p_read_range_req_t)) {
+        send_response(hdr->cmd, hdr->seq, STATUS_ERR_BAD_REQ, NULL, 0u);
+        break;
+      }
+      n64p_read_range_req_t req;
+      memcpy(&req, payload, sizeof(req));
+      if (req.length == 0u || req.length > (PROTO_TX_CAP - sizeof(n64p_pkt_hdr_t) - 1u)) {
+        send_response(hdr->cmd, hdr->seq, STATUS_ERR_BAD_REQ, NULL, 0u);
+        break;
+      }
+      uint8_t data_buf[PROTO_TX_CAP];
+      uint16_t got_len = 0u;
+      uint8_t st = bus_n64_read_range(req.region, req.offset, data_buf, (uint16_t)req.length, &got_len);
+      send_response(hdr->cmd, hdr->seq, st, data_buf, got_len);
+      break;
+    }
     case CMD_ERASE_BLOCK:
     case CMD_WRITE_BUF:
     default: {
@@ -182,9 +214,9 @@ static void handle_packet(proto_state_t *state, uint32_t now_ms,
 void proto_init(proto_state_t *state, uint32_t now_ms) {
   (void)now_ms;
   memset(state, 0, sizeof(*state));
-  state->cart_state = CART_STATE_NONE;
   s_rx_len = 0u;
   disarm_write_internal(state);
+  bus_n64_probe_cart_state(&state->cart_state, &state->header_word0, &state->header_crc32);
 }
 
 void proto_tick(proto_state_t *state, uint32_t now_ms) {
