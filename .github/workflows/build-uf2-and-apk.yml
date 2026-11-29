@@ -42,7 +42,8 @@ jobs:
             cmake -S "$GITHUB_WORKSPACE/firmware" \
                   -B "$GITHUB_WORKSPACE/firmware/build" \
                   -G Ninja \
-                  -DPICO_PLATFORM=rp2040
+                  -DPICO_PLATFORM=rp2040 \
+                  -DPICO_SDK_PATH="$PICO_SDK_PATH"
             cmake --build "$GITHUB_WORKSPACE/firmware/build" --parallel
             UF2_FOUND=$(find "$GITHUB_WORKSPACE/firmware/build" -name "*.uf2" | head -n 1)
             test -n "$UF2_FOUND"

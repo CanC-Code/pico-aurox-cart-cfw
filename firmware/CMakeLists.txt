@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.17)
 
+if(NOT DEFINED PICO_SDK_PATH AND DEFINED ENV{PICO_SDK_PATH})
+  set(PICO_SDK_PATH "$ENV{PICO_SDK_PATH}")
+endif()
+if(NOT DEFINED PICO_SDK_PATH AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../pico-sdk/external/pico_sdk_import.cmake")
+  set(PICO_SDK_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../pico-sdk")
+endif()
 if(NOT DEFINED PICO_SDK_PATH)
   message(FATAL_ERROR "PICO_SDK_PATH must be set")
 endif()
