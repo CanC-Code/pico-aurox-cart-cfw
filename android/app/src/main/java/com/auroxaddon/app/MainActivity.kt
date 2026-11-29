@@ -5,12 +5,16 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.IBinder
+import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import rikka.shizuku.Shizuku
 
 class MainActivity : AppCompatActivity() {
   private var bridgeService: IUsbBridgeService? = null
+  private var lastActionMessage: String = "Idle (no-cart safe default)"
 
   private val userServiceArgs = Shizuku.UserServiceArgs(
     ComponentName(
@@ -26,11 +30,13 @@ class MainActivity : AppCompatActivity() {
   private val serviceConnection = object : ServiceConnection {
     override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
       bridgeService = IUsbBridgeService.Stub.asInterface(binder)
+      lastActionMessage = "Shizuku UsbBridgeService connected"
       updateUi()
     }
 
     override fun onServiceDisconnected(name: ComponentName?) {
       bridgeService = null
+      lastActionMessage = "Shizuku UsbBridgeService disconnected"
       updateUi()
     }
   }
@@ -38,6 +44,43 @@ class MainActivity : AppCompatActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     setContentView(R.layout.activity_main)
+
+    findViewById<Button>(R.id.btnRefresh).setOnClickListener {
+      tryBindShizukuService()
+      lastActionMessage = "Refreshed USB & Shizuku state"
+      updateUi()
+    }
+
+    findViewById<Button>(R.id.btnQueryInfo).setOnClickListener {
+      runGetInfoOnce()
+      updateUi()
+    }
+
+    findViewById<Button>(R.id.btnStageCustomUf2).setOnClickListener {
+      val staged = UsbSessionManager.stageFirmwareAsset(this, FirmwareTarget.CUSTOM_DUMPER)
+      lastActionMessage = if (staged != null) {
+        "Staged ${staged.name} (${staged.length()} B)"
+      } else {
+        "Asset custom_dumper.uf2 not present yet"
+      }
+      updateUi()
+    }
+
+    findViewById<Button>(R.id.btnStageFactoryUf2).setOnClickListener {
+      val staged = UsbSessionManager.stageFirmwareAsset(this, FirmwareTarget.FACTORY_AUROX)
+      lastActionMessage = if (staged != null) {
+        "Staged ${staged.name} (${staged.length()} B)"
+      } else {
+        "Asset factory_aurox.uf2 not present yet"
+      }
+      updateUi()
+    }
+
+    findViewById<Button>(R.id.btnRebootBootsel).setOnClickListener {
+      runRebootBootselOnce()
+      updateUi()
+    }
+
     updateUi()
     tryBindShizukuService()
   }
@@ -56,6 +99,73 @@ class MainActivity : AppCompatActivity() {
       }
       bridgeService = null
     }
+  }
+
+  private fun runGetInfoOnce() {
+    val svc = bridgeService ?: run {
+      lastActionMessage = "UsbBridgeService not bound"
+      return
+    }
+    val target = UsbSessionManager.findCandidateDevices(this)
+      .firstOrNull { !it.isRp2040Bootloader }
+      ?: run {
+        lastActionMessage = "No non-BOOTSEL USB device connected"
+        return
+      }
+    val pfd = UsbSessionManager.openDeviceFd(svc, target) ?: run {
+      lastActionMessage = "Failed to open USB FD via Shizuku"
+      return
+    }
+    pfd.use {
+      val rsp = UsbSessionManager.sendGetInfo(it.fd, seq = 1)
+      lastActionMessage = if (rsp != null && rsp.size >= 13) {
+        decodeInfoSummary(rsp)
+      } else {
+        "GET_INFO timed out or returned short frame (${rsp?.size ?: 0} B)"
+      }
+    }
+  }
+
+  private fun runRebootBootselOnce() {
+    val svc = bridgeService ?: run {
+      lastActionMessage = "UsbBridgeService not bound"
+      return
+    }
+    val target = UsbSessionManager.findCandidateDevices(this)
+      .firstOrNull { !it.isRp2040Bootloader }
+      ?: run {
+        lastActionMessage = "No non-BOOTSEL USB device connected"
+        return
+      }
+    val pfd = UsbSessionManager.openDeviceFd(svc, target) ?: run {
+      lastActionMessage = "Failed to open USB FD via Shizuku"
+      return
+    }
+    pfd.use {
+      val ok = UsbSessionManager.sendRebootBootsel(it.fd, seq = 2)
+      lastActionMessage = if (ok) {
+        "Sent CMD_REBOOT_BOOTSEL (0x7F)"
+      } else {
+        "Failed to send CMD_REBOOT_BOOTSEL"
+      }
+    }
+  }
+
+  private fun decodeInfoSummary(raw: ByteArray): String {
+    val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+    // Header is 12 bytes + 1 status byte + n64p_info_rsp_s (16 bytes) = 29 bytes
+    if (raw.size < 29) {
+      return "GET_INFO raw ${raw.size} B"
+    }
+    val status = raw[12].toInt() and 0xFF
+    val fwMaj = raw[13].toInt() and 0xFF
+    val fwMin = raw[14].toInt() and 0xFF
+    val fwPat = raw[15].toInt() and 0xFF
+    val hwRev = raw[16].toInt() and 0xFF
+    val cartState = raw[17].toInt() and 0xFF
+    val weArmed = raw[18].toInt() and 0xFF
+    val hdrCrc = buf.getInt(25)
+    return "status=$status fw=$fwMaj.$fwMin.$fwPat hw=$hwRev cart=$cartState weArmed=$weArmed crc=0x${Integer.toHexString(hdrCrc)}"
   }
 
   private fun tryBindShizukuService() {
@@ -99,7 +209,8 @@ class MainActivity : AppCompatActivity() {
       appendLine("N64P GET_INFO frame bytes: $packetBytes")
       appendLine("Shizuku binder reachable: $shizukuAlive")
       appendLine("UsbBridgeService bound: $serviceBound")
-      append("Connected USB nodes: ${usbDevices.size}")
+      appendLine("Connected USB nodes: ${usbDevices.size}")
+      append("Last action: $lastActionMessage")
     }
   }
 }
