@@ -356,7 +356,7 @@ class MainActivity : AppCompatActivity() {
 
   private fun updateUi() {
     val hasCustomUf2 = Uf2AssetManager.hasAsset(this, Uf2AssetManager.CUSTOM_UF2_ASSET)
-    val hasFactoryUf2 = Uf2AssetManager.hasAsset(this, Uf2AssetManager.FACTORY_AUROX_ASSET)
+    val hasFactoryUf2 = Uf2AssetManager.hasAsset(this, Uf2AssetManager.FACTORY_UF2_ASSET)
     val probePacket = NativeUsbBridge.buildPacket(
       cmd = NativeUsbBridge.CMD_GET_INFO,
       seq = 1,
