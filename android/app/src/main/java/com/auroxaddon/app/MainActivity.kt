@@ -105,27 +105,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     findViewById<Button>(R.id.btnDumpHeader).setOnClickListener {
-      runDumpHeaderOnce()
+      runDumpBootcode4KbOnce()
       updateUi()
     }
 
-    findViewById<Button>(R.id.btnStageCustomUf2).setOnClickListener {
-      val staged = UsbSessionManager.stageFirmwareAsset(this, FirmwareTarget.CUSTOM_DUMPER)
-      lastActionMessage = if (staged != null) {
-        "Staged ${staged.name} (${staged.length()} B)"
-      } else {
-        "Asset custom_dumper.uf2 not present yet"
-      }
+    findViewById<Button>(R.id.btnFlashCustomBootsel).setOnClickListener {
+      runBootselFlash(FirmwareTarget.CUSTOM_DUMPER)
       updateUi()
     }
 
-    findViewById<Button>(R.id.btnStageFactoryUf2).setOnClickListener {
-      val staged = UsbSessionManager.stageFirmwareAsset(this, FirmwareTarget.FACTORY_AUROX)
-      lastActionMessage = if (staged != null) {
-        "Staged ${staged.name} (${staged.length()} B)"
-      } else {
-        "Asset factory_aurox.uf2 not present yet"
-      }
+    findViewById<Button>(R.id.btnFlashFactoryBootsel).setOnClickListener {
+      runBootselFlash(FirmwareTarget.FACTORY_AUROX)
       updateUi()
     }
 
@@ -231,6 +221,29 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private fun runBootselFlash(target: FirmwareTarget) {
+    val svc = bridgeService ?: run {
+      lastActionMessage = "UsbBridgeService not bound"
+      return
+    }
+    val bootselNode = UsbSessionManager.findCandidateDevices(this)
+      .firstOrNull { it.isRp2040Bootloader }
+    if (bootselNode == null) {
+      val staged = UsbSessionManager.stageFirmwareAsset(this, target)
+      lastActionMessage = if (staged != null) {
+        "No BOOTSEL (0x2E8A:0x0003) found; staged ${staged.name} (${staged.length()} B)"
+      } else {
+        "No BOOTSEL device & asset ${target.name} not bundled"
+      }
+      return
+    }
+    val res = UsbSessionManager.flashBootselTarget(this, svc, bootselNode, target)
+    lastActionMessage = res.fold(
+      onSuccess = { blocks -> "Flashed ${target.name} ($blocks UF2 blocks) -> RP2040 rebooting" },
+      onFailure = { err -> "BOOTSEL flash failed: ${err.message}" }
+    )
+  }
+
   private fun runGetInfoOnce() {
     val pfd = openVendorFd() ?: return
     pfd.use {
@@ -280,26 +293,26 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
-  private fun runDumpHeaderOnce() {
+  private fun runDumpBootcode4KbOnce() {
     val pfd = openVendorFd() ?: return
     pfd.use {
-      val rsp = UsbSessionManager.sendReadRange(it.fd, seq = 7, region = 0, offset = 0, length = 64)
-      if (rsp == null || rsp.size < 17) {
-        lastActionMessage = "READ_RANGE failed (${rsp?.size ?: 0} B)"
+      val dumpBytes = UsbSessionManager.readContiguousRange(
+        fd = it.fd,
+        region = 0,
+        startOffset = 0,
+        totalBytes = 4096,
+        startSeq = 20
+      )
+      if (dumpBytes == null || dumpBytes.size != 4096) {
+        lastActionMessage = "4KB header+bootcode read failed (no cart or timeout)"
         return
       }
-      val status = rsp[16].toInt() and 0xFF
-      if (status != 0 || rsp.size < 81) {
-        lastActionMessage = "READ_RANGE status=$status (no cart or short read: ${rsp.size} B)"
-        return
-      }
-      val headerBytes = rsp.copyOfRange(17, 81)
-      val rec = WriteGuardManager.writeVerifiedBackup(this, "cart_header_64b", headerBytes)
+      val rec = WriteGuardManager.writeVerifiedBackup(this, "cart_boot4kb", dumpBytes)
       if (rec != null) {
         verifiedBackup = rec
-        lastActionMessage = "Backed up 64B header (${rec.sha256Hex.take(12)}...)"
+        lastActionMessage = "Backed up 4KB boot block (${rec.sha256Hex.take(12)}...)"
       } else {
-        lastActionMessage = "Header backup SHA-256 verification failed"
+        lastActionMessage = "4KB backup SHA-256 verification failed"
       }
     }
   }
@@ -379,10 +392,11 @@ class MainActivity : AppCompatActivity() {
     }
     val serviceBound = bridgeService != null
     val usbDevices = UsbSessionManager.findCandidateDevices(this)
+    val bootselCount = usbDevices.count { it.isRp2040Bootloader }
 
     val statusView = findViewById<TextView>(R.id.statusText)
     statusView.text = buildString {
-      appendLine("Pico Aurox Cart CFW (v2.1)")
+      appendLine("Pico Aurox Cart CFW (v2.2)")
       appendLine("Write lock (/WE GPIO 18): LOCKED BY DEFAULT")
       appendLine("No-cart safe mode: READY")
       appendLine("Bundled custom_dumper.uf2 asset: $hasCustomUf2")
@@ -390,7 +404,7 @@ class MainActivity : AppCompatActivity() {
       appendLine("N64P GET_INFO frame bytes: $packetBytes")
       appendLine("Shizuku binder reachable: $shizukuAlive (granted=$shizukuGranted)")
       appendLine("UsbBridgeService bound: $serviceBound")
-      appendLine("Connected USB nodes: ${usbDevices.size}")
+      appendLine("Connected USB nodes: ${usbDevices.size} (BOOTSEL=$bootselCount)")
       append("Last action: $lastActionMessage")
     }
   }

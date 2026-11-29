@@ -48,21 +48,21 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="Backup Header 64B (CMD_READ_RANGE)" />
+        android:text="Backup Header + Bootcode 4KB (CMD_READ_RANGE)" />
 
     <Button
-        android:id="@+id/btnStageCustomUf2"
+        android:id="@+id/btnFlashCustomBootsel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="Stage custom_dumper.uf2" />
+        android:text="Flash custom_dumper.uf2 (BOOTSEL USB)" />
 
     <Button
-        android:id="@+id/btnStageFactoryUf2"
+        android:id="@+id/btnFlashFactoryBootsel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="Stage factory_aurox.uf2" />
+        android:text="Restore factory_aurox.uf2 (BOOTSEL USB)" />
 
     <Button
         android:id="@+id/btnStageBackupAndConfirm"

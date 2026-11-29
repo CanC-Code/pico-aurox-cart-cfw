@@ -28,4 +28,12 @@ object NativeUsbBridge {
     length: Int,
     timeoutMs: Int
   ): Int
+
+  external fun flashBootselUf2(
+    fd: Int,
+    interfaceNumber: Int,
+    epOut: Int,
+    epIn: Int,
+    uf2Bytes: ByteArray
+  ): Int
 }
