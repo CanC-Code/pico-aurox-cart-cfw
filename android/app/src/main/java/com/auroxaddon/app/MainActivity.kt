@@ -42,6 +42,11 @@ class MainActivity : AppCompatActivity() {
     tryBindShizukuService()
   }
 
+  override fun onResume() {
+    super.onResume()
+    updateUi()
+  }
+
   override fun onDestroy() {
     super.onDestroy()
     if (bridgeService != null) {
@@ -82,6 +87,7 @@ class MainActivity : AppCompatActivity() {
       false
     }
     val serviceBound = bridgeService != null
+    val usbDevices = UsbSessionManager.findCandidateDevices(this)
 
     val statusView = findViewById<TextView>(R.id.statusText)
     statusView.text = buildString {
@@ -92,7 +98,8 @@ class MainActivity : AppCompatActivity() {
       appendLine("Bundled factory_aurox.uf2 asset: $hasFactoryUf2")
       appendLine("N64P GET_INFO frame bytes: $packetBytes")
       appendLine("Shizuku binder reachable: $shizukuAlive")
-      append("UsbBridgeService bound: $serviceBound")
+      appendLine("UsbBridgeService bound: $serviceBound")
+      append("Connected USB nodes: ${usbDevices.size}")
     }
   }
 }
