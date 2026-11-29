@@ -31,6 +31,37 @@ class MainActivity : AppCompatActivity() {
     .debuggable(BuildConfig.DEBUG)
     .version(1)
 
+  private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+    runOnUiThread {
+      lastActionMessage = "Shizuku binder received; checking permission"
+      tryBindShizukuService()
+      updateUi()
+    }
+  }
+
+  private val binderDeadListener = Shizuku.OnBinderDeadListener {
+    runOnUiThread {
+      bridgeService = null
+      lastActionMessage = "Shizuku binder disconnected"
+      updateUi()
+    }
+  }
+
+  private val permissionResultListener =
+    Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+      if (requestCode == 1001) {
+        runOnUiThread {
+          if (grantResult == PackageManager.PERMISSION_GRANTED) {
+            lastActionMessage = "Shizuku permission granted; binding UsbBridgeService"
+            tryBindShizukuService()
+          } else {
+            lastActionMessage = "Shizuku permission denied (authorize in Shizuku app)"
+          }
+          updateUi()
+        }
+      }
+    }
+
   private val serviceConnection = object : ServiceConnection {
     override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
       bridgeService = IUsbBridgeService.Stub.asInterface(binder)
@@ -49,9 +80,12 @@ class MainActivity : AppCompatActivity() {
     super.onCreate(savedInstanceState)
     setContentView(R.layout.activity_main)
 
+    Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+    Shizuku.addBinderDeadListener(binderDeadListener)
+    Shizuku.addRequestPermissionResultListener(permissionResultListener)
+
     findViewById<Button>(R.id.btnRefresh).setOnClickListener {
       tryBindShizukuService()
-      lastActionMessage = "Refreshed USB & Shizuku state"
       updateUi()
     }
 
@@ -162,11 +196,15 @@ class MainActivity : AppCompatActivity() {
 
   override fun onResume() {
     super.onResume()
+    tryBindShizukuService()
     updateUi()
   }
 
   override fun onDestroy() {
     super.onDestroy()
+    Shizuku.removeBinderReceivedListener(binderReceivedListener)
+    Shizuku.removeBinderDeadListener(binderDeadListener)
+    Shizuku.removeRequestPermissionResultListener(permissionResultListener)
     if (bridgeService != null) {
       try {
         Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
@@ -299,20 +337,26 @@ class MainActivity : AppCompatActivity() {
   private fun tryBindShizukuService() {
     try {
       if (!Shizuku.pingBinder()) {
+        lastActionMessage = "Shizuku binder not reachable (start Shizuku app first)"
         return
       }
       if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-        Shizuku.bindUserService(userServiceArgs, serviceConnection)
+        if (bridgeService == null) {
+          Shizuku.bindUserService(userServiceArgs, serviceConnection)
+          lastActionMessage = "Binding Shizuku UsbBridgeService..."
+        }
       } else {
+        lastActionMessage = "Requesting Shizuku permission..."
         Shizuku.requestPermission(1001)
       }
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+      lastActionMessage = "Shizuku error: ${t.javaClass.simpleName}: ${t.message}"
     }
   }
 
   private fun updateUi() {
     val hasCustomUf2 = Uf2AssetManager.hasAsset(this, Uf2AssetManager.CUSTOM_UF2_ASSET)
-    val hasFactoryUf2 = Uf2AssetManager.hasAsset(this, Uf2AssetManager.FACTORY_UF2_ASSET)
+    val hasFactoryUf2 = Uf2AssetManager.hasAsset(this, Uf2AssetManager.FACTORY_AUROX_ASSET)
     val probePacket = NativeUsbBridge.buildPacket(
       cmd = NativeUsbBridge.CMD_GET_INFO,
       seq = 1,
@@ -322,6 +366,15 @@ class MainActivity : AppCompatActivity() {
     val shizukuAlive = try {
       Shizuku.pingBinder()
     } catch (_: Throwable) {
+      false
+    }
+    val shizukuGranted = if (shizukuAlive) {
+      try {
+        Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+      } catch (_: Throwable) {
+        false
+      }
+    } else {
       false
     }
     val serviceBound = bridgeService != null
@@ -335,7 +388,7 @@ class MainActivity : AppCompatActivity() {
       appendLine("Bundled custom_dumper.uf2 asset: $hasCustomUf2")
       appendLine("Bundled factory_aurox.uf2 asset: $hasFactoryUf2")
       appendLine("N64P GET_INFO frame bytes: $packetBytes")
-      appendLine("Shizuku binder reachable: $shizukuAlive")
+      appendLine("Shizuku binder reachable: $shizukuAlive (granted=$shizukuGranted)")
       appendLine("UsbBridgeService bound: $serviceBound")
       appendLine("Connected USB nodes: ${usbDevices.size}")
       append("Last action: $lastActionMessage")
