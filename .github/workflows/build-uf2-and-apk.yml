@@ -93,6 +93,17 @@ PY
 
       - uses: android-actions/setup-android@v3
 
+      - name: Ensure Gradle wrapper jar is present
+        run: |
+          if [ -f "${{ github.workspace }}/android/gradle/wrapper/gradle-wrapper.properties" ] && [ ! -f "${{ github.workspace }}/android/gradle/wrapper/gradle-wrapper.jar" ]; then
+            GRADLE_VER=$(sed -n 's/.*gradle-\([0-9.]*\)-bin\.zip.*/\1/p' "${{ github.workspace }}/android/gradle/wrapper/gradle-wrapper.properties" | head -n 1)
+            GRADLE_VER="${GRADLE_VER:-8.7}"
+            mkdir -p "${{ github.workspace }}/android/gradle/wrapper"
+            curl -fsSL "https://raw.githubusercontent.com/gradle/gradle/v${GRADLE_VER}/gradle/wrapper/gradle-wrapper.jar" -o "${{ github.workspace }}/android/gradle/wrapper/gradle-wrapper.jar" || \
+            curl -fsSL "https://github.com/gradle/gradle/raw/v${GRADLE_VER}/gradle/wrapper/gradle-wrapper.jar" -o "${{ github.workspace }}/android/gradle/wrapper/gradle-wrapper.jar"
+          fi
+          ls -lh "${{ github.workspace }}/android/gradle/wrapper/" || true
+
       - name: Build Android APK
         run: |
           if [ -f "${{ github.workspace }}/android/gradlew" ]; then
