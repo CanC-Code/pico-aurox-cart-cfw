@@ -1,3 +1,4 @@
+#include "pico/time.h"
 #include "bus_n64.h"
 
 #include <string.h>

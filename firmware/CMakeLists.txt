@@ -36,6 +36,7 @@ target_compile_definitions(pico_aurox_cart_cfw PRIVATE
   CFG_TUSB_OS=OPT_OS_PICO
   CFG_TUD_ENABLED=1
   CFG_TUD_VENDOR=1
+  CFG_TUSB_RHPORT0_MODE=OPT_MODE_DEVICE
   CFG_TUD_MSC=0
   CFG_TUD_CDC=0
 )
