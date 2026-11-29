@@ -19,6 +19,7 @@ add_executable(pico_aurox_cart_cfw
 
 target_include_directories(pico_aurox_cart_cfw PRIVATE
   src
+  ${CMAKE_CURRENT_SOURCE_DIR}/../shared/include
 )
 
 target_compile_definitions(pico_aurox_cart_cfw PRIVATE
