@@ -7,6 +7,10 @@ android {
   namespace = "com.auroxaddon.app"
   compileSdk = 34
 
+  buildFeatures {
+    aidl = true
+  }
+
   defaultConfig {
     applicationId = "com.auroxaddon.app"
     minSdk = 26
@@ -38,6 +42,8 @@ android {
 }
 
 dependencies {
+  implementation("dev.rikka.shizuku:api:13.1.5")
+  implementation("dev.rikka.shizuku:provider:13.1.5")
   implementation("androidx.appcompat:appcompat:1.7.0")
   implementation("com.google.android.material:material:1.12.0")
 }
