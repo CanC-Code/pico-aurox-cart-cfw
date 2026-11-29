@@ -2,7 +2,8 @@ name: Build RP2040 UF2 and Android APK
 
 on:
   push:
-    branches: [ "**" ]
+    branches:
+      - main
   pull_request:
   workflow_dispatch:
 
@@ -29,87 +30,89 @@ jobs:
 
       - name: Fetch Pico SDK if not vendored
         run: |
-          if [ ! -d "${{ github.workspace }}/pico-sdk" ]; then
-            git clone --depth=1 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git "${{ github.workspace }}/pico-sdk"
+          if [ ! -d "$GITHUB_WORKSPACE/pico-sdk" ]; then
+            git clone --depth=1 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git "$GITHUB_WORKSPACE/pico-sdk"
           fi
-          echo "PICO_SDK_PATH=${{ github.workspace }}/pico-sdk" >> "$GITHUB_ENV"
+          echo "PICO_SDK_PATH=$GITHUB_WORKSPACE/pico-sdk" >> "$GITHUB_ENV"
 
       - name: Build RP2040 UF2 firmware
         run: |
-          mkdir -p "${{ github.workspace }}/artifacts"
-          if [ -f "${{ github.workspace }}/firmware/CMakeLists.txt" ]; then
-            cmake -S "${{ github.workspace }}/firmware" \
-                  -B "${{ github.workspace }}/firmware/build" \
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          if [ -f "$GITHUB_WORKSPACE/firmware/CMakeLists.txt" ]; then
+            cmake -S "$GITHUB_WORKSPACE/firmware" \
+                  -B "$GITHUB_WORKSPACE/firmware/build" \
                   -G Ninja \
                   -DPICO_PLATFORM=rp2040
-            cmake --build "${{ github.workspace }}/firmware/build" --parallel
-            UF2_FOUND=$(find "${{ github.workspace }}/firmware/build" -name "*.uf2" | head -n 1)
+            cmake --build "$GITHUB_WORKSPACE/firmware/build" --parallel
+            UF2_FOUND=$(find "$GITHUB_WORKSPACE/firmware/build" -name "*.uf2" | head -n 1)
             test -n "$UF2_FOUND"
-            cp "$UF2_FOUND" "${{ github.workspace }}/artifacts/custom_dumper.uf2"
+            cp "$UF2_FOUND" "$GITHUB_WORKSPACE/artifacts/custom_dumper.uf2"
           else
             echo "firmware/CMakeLists.txt not present yet; creating minimal UF2 placeholder for APK asset pipeline test."
             python3 - <<'PY'
-import struct
-from pathlib import Path
+          import os
+          import struct
+          from pathlib import Path
 
-# Valid 512-byte UF2 block structure (RP2040 family_id = 0xe48bff56)
-UF2_MAGIC_START0 = 0x0A324655
-UF2_MAGIC_START1 = 0x9E5D5157
-UF2_MAGIC_END    = 0x0AB16F30
-UF2_FLAG_FAMILY  = 0x00002000
-RP2040_FAMILY_ID = 0xE48BFF56
+          UF2_MAGIC_START0 = 0x0A324655
+          UF2_MAGIC_START1 = 0x9E5D5157
+          UF2_MAGIC_END    = 0x0AB16F30
+          UF2_FLAG_FAMILY  = 0x00002000
+          RP2040_FAMILY_ID = 0xE48BFF56
 
-data = b"\x00" * 256
-block = struct.pack(
-    "<IIIIIIII256s180x",
-    UF2_MAGIC_START0,
-    UF2_MAGIC_START1,
-    UF2_FLAG_FAMILY,
-    0x10000000,
-    256,
-    0,
-    1,
-    RP2040_FAMILY_ID,
-    data,
-) + struct.pack("<I", UF2_MAGIC_END)
-assert len(block) == 512
-Path("${{ github.workspace }}/artifacts/custom_dumper.uf2").write_bytes(block)
-PY
+          data = b"\x00" * 256
+          block = struct.pack(
+              "<IIIIIIII256s180x",
+              UF2_MAGIC_START0,
+              UF2_MAGIC_START1,
+              UF2_FLAG_FAMILY,
+              0x10000000,
+              256,
+              0,
+              1,
+              RP2040_FAMILY_ID,
+              data,
+          ) + struct.pack("<I", UF2_MAGIC_END)
+          assert len(block) == 512
+          out = Path(os.environ["GITHUB_WORKSPACE"]) / "artifacts" / "custom_dumper.uf2"
+          out.write_bytes(block)
+          PY
           fi
-          ls -lh "${{ github.workspace }}/artifacts/custom_dumper.uf2"
+          ls -lh "$GITHUB_WORKSPACE/artifacts/custom_dumper.uf2"
 
       - name: Stage UF2 into Android assets
         run: |
-          mkdir -p "${{ github.workspace }}/android/app/src/main/assets"
-          cp "${{ github.workspace }}/artifacts/custom_dumper.uf2" \
-             "${{ github.workspace }}/android/app/src/main/assets/custom_dumper.uf2"
-          ls -lh "${{ github.workspace }}/android/app/src/main/assets/custom_dumper.uf2"
+          mkdir -p "$GITHUB_WORKSPACE/android/app/src/main/assets"
+          cp "$GITHUB_WORKSPACE/artifacts/custom_dumper.uf2" \
+             "$GITHUB_WORKSPACE/android/app/src/main/assets/custom_dumper.uf2"
+          ls -lh "$GITHUB_WORKSPACE/android/app/src/main/assets/custom_dumper.uf2"
 
-      - name: Set up JDK 17 and Android SDK
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Ensure Gradle wrapper jar is present
         run: |
-          if [ -f "${{ github.workspace }}/android/gradle/wrapper/gradle-wrapper.properties" ] && [ ! -f "${{ github.workspace }}/android/gradle/wrapper/gradle-wrapper.jar" ]; then
-            GRADLE_VER=$(sed -n 's/.*gradle-\([0-9.]*\)-bin\.zip.*/\1/p' "${{ github.workspace }}/android/gradle/wrapper/gradle-wrapper.properties" | head -n 1)
+          if [ -f "$GITHUB_WORKSPACE/android/gradle/wrapper/gradle-wrapper.properties" ] && [ ! -f "$GITHUB_WORKSPACE/android/gradle/wrapper/gradle-wrapper.jar" ]; then
+            GRADLE_VER=$(sed -n 's/.*gradle-\([0-9.]*\)-bin\.zip.*/\1/p' "$GITHUB_WORKSPACE/android/gradle/wrapper/gradle-wrapper.properties" | head -n 1)
             GRADLE_VER="${GRADLE_VER:-8.7}"
-            mkdir -p "${{ github.workspace }}/android/gradle/wrapper"
-            curl -fsSL "https://raw.githubusercontent.com/gradle/gradle/v${GRADLE_VER}/gradle/wrapper/gradle-wrapper.jar" -o "${{ github.workspace }}/android/gradle/wrapper/gradle-wrapper.jar" || \
-            curl -fsSL "https://github.com/gradle/gradle/raw/v${GRADLE_VER}/gradle/wrapper/gradle-wrapper.jar" -o "${{ github.workspace }}/android/gradle/wrapper/gradle-wrapper.jar"
+            mkdir -p "$GITHUB_WORKSPACE/android/gradle/wrapper"
+            curl -fsSL "https://raw.githubusercontent.com/gradle/gradle/v${GRADLE_VER}/gradle/wrapper/gradle-wrapper.jar" -o "$GITHUB_WORKSPACE/android/gradle/wrapper/gradle-wrapper.jar" || \
+            curl -fsSL "https://github.com/gradle/gradle/raw/v${GRADLE_VER}/gradle/wrapper/gradle-wrapper.jar" -o "$GITHUB_WORKSPACE/android/gradle/wrapper/gradle-wrapper.jar"
           fi
-          ls -lh "${{ github.workspace }}/android/gradle/wrapper/" || true
+          ls -lh "$GITHUB_WORKSPACE/android/gradle/wrapper/" || true
 
       - name: Build Android APK
         run: |
-          if [ -f "${{ github.workspace }}/android/gradlew" ]; then
-            chmod +x "${{ github.workspace }}/android/gradlew"
-            (cd "${{ github.workspace }}/android" && ./gradlew assembleDebug --stacktrace)
-            find "${{ github.workspace }}/android/app/build/outputs/apk" -name "*.apk" -exec cp {} "${{ github.workspace }}/artifacts/" \;
+          if [ -f "$GITHUB_WORKSPACE/android/gradlew" ]; then
+            chmod +x "$GITHUB_WORKSPACE/android/gradlew"
+            (cd "$GITHUB_WORKSPACE/android" && ./gradlew assembleDebug --stacktrace)
+            find "$GITHUB_WORKSPACE/android/app/build/outputs/apk" -name "*.apk" -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
           else
             echo "android/gradlew not added yet; skipping Gradle APK build step."
           fi
