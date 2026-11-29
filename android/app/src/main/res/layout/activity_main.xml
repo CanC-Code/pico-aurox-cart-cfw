@@ -44,6 +44,27 @@
         android:text="Stage factory_aurox.uf2" />
 
     <Button
+        android:id="@+id/btnStageBackupAndConfirm"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Step 1: Verify Backup &amp; Confirm Write" />
+
+    <Button
+        android:id="@+id/btnArmWrite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Step 2: Arm /WE (CMD_ARM_WRITE)" />
+
+    <Button
+        android:id="@+id/btnDisarmWrite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Lock /WE (CMD_DISARM_WRITE)" />
+
+    <Button
         android:id="@+id/btnRebootBootsel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

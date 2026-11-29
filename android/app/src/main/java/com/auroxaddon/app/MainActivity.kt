@@ -15,6 +15,10 @@ import rikka.shizuku.Shizuku
 class MainActivity : AppCompatActivity() {
   private var bridgeService: IUsbBridgeService? = null
   private var lastActionMessage: String = "Idle (no-cart safe default)"
+  private var twoStepConfirmed: Boolean = false
+  private var verifiedBackup: BackupRecord? = null
+  private var activeCartIdentified: Boolean = false
+  private var activeCartHeaderCrc: Int = 0
 
   private val userServiceArgs = Shizuku.UserServiceArgs(
     ComponentName(
@@ -72,6 +76,62 @@ class MainActivity : AppCompatActivity() {
         "Staged ${staged.name} (${staged.length()} B)"
       } else {
         "Asset factory_aurox.uf2 not present yet"
+      }
+      updateUi()
+    }
+
+    findViewById<Button>(R.id.btnStageBackupAndConfirm).setOnClickListener {
+      val sampleSnapshot = "NO_CART_GUARD_PROBE".encodeToByteArray()
+      val rec = WriteGuardManager.writeVerifiedBackup(this, "pre_write_guard", sampleSnapshot)
+      if (rec != null) {
+        verifiedBackup = rec
+        twoStepConfirmed = true
+        lastActionMessage = "Step 1 OK: backup verified (${rec.sha256Hex.take(12)}...)"
+      } else {
+        twoStepConfirmed = false
+        lastActionMessage = "Step 1 failed: could not verify backup"
+      }
+      updateUi()
+    }
+
+    findViewById<Button>(R.id.btnArmWrite).setOnClickListener {
+      if (!WriteGuardManager.canArmWrite(
+          twoStepConfirmed = twoStepConfirmed,
+          verifiedBackup = verifiedBackup,
+          cartIdentified = activeCartIdentified,
+          cartHeaderCrc = activeCartHeaderCrc
+        )
+      ) {
+        lastActionMessage = "Arm blocked: requires backup + 2-step confirm + identified cart CRC"
+        updateUi()
+        return@setOnClickListener
+      }
+      val svc = bridgeService
+      val target = UsbSessionManager.findCandidateDevices(this).firstOrNull { !it.isRp2040Bootloader }
+      val pfd = if (svc != null && target != null) UsbSessionManager.openDeviceFd(svc, target) else null
+      if (pfd == null) {
+        lastActionMessage = "Arm blocked: USB session unavailable (cart_state=NONE)"
+      } else {
+        pfd.use {
+          val ok = UsbSessionManager.sendArmWrite(it.fd, seq = 3, cartHeaderCrc = activeCartHeaderCrc)
+          lastActionMessage = if (ok) "Sent CMD_ARM_WRITE" else "CMD_ARM_WRITE send failed"
+        }
+      }
+      updateUi()
+    }
+
+    findViewById<Button>(R.id.btnDisarmWrite).setOnClickListener {
+      twoStepConfirmed = false
+      val svc = bridgeService
+      val target = UsbSessionManager.findCandidateDevices(this).firstOrNull { !it.isRp2040Bootloader }
+      val pfd = if (svc != null && target != null) UsbSessionManager.openDeviceFd(svc, target) else null
+      if (pfd == null) {
+        lastActionMessage = "Local confirmation cleared (/WE remains locked by default)"
+      } else {
+        pfd.use {
+          val ok = UsbSessionManager.sendDisarmWrite(it.fd, seq = 4)
+          lastActionMessage = if (ok) "Sent CMD_DISARM_WRITE (/WE locked)" else "CMD_DISARM_WRITE failed"
+        }
       }
       updateUi()
     }
@@ -165,6 +225,8 @@ class MainActivity : AppCompatActivity() {
     val cartState = raw[17].toInt() and 0xFF
     val weArmed = raw[18].toInt() and 0xFF
     val hdrCrc = buf.getInt(25)
+    activeCartIdentified = (cartState == 2)
+    activeCartHeaderCrc = hdrCrc
     return "status=$status fw=$fwMaj.$fwMin.$fwPat hw=$hwRev cart=$cartState weArmed=$weArmed crc=0x${Integer.toHexString(hdrCrc)}"
   }
 
