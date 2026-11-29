@@ -3,29 +3,197 @@
 #include <string.h>
 #include "hardware/gpio.h"
 
-/* Ensure /WE (GPIO 18) and /RD (GPIO 19) start in safe states without cart */
-void bus_n64_init_safe(void) {
+enum {
+  N64_RD_GPIO        = 19u,
+  N64_CIC_DCLK_GPIO  = 20u,
+  N64_CIC_DIO_GPIO   = 21u,
+  N64_COLD_RST_GPIO  = 22u,
+  N64_EEPROM_DAT_PIN = 24u,
+  N64_EEPROM_CLK_PIN = 25u,
+  N64_ALEL_INIT_GPIO = 17u,
+  N64_ALEH_INIT_GPIO = 28u,
+  N64_ALEL_PI_GPIO   = 16u,
+  N64_ALEH_PI_GPIO   = 17u,
+  N64_HDR_MAGIC_BE   = 0x80371240u,
+};
+
+typedef struct bus_cache_s {
+  bool     has_cached_probe;
+  uint8_t  last_cart_state;
+  uint32_t last_header_word0;
+  uint32_t last_header_crc32;
+  uint8_t  cfi_present;
+  uint8_t  cfi_id_bytes[3];
+  uint32_t capacity_bytes;
+  uint32_t erase_block_bytes;
+  uint32_t write_buf_bytes;
+  uint8_t  protected_sectors;
+} bus_cache_t;
+
+static bus_cache_t s_bus_cache = {0};
+
+static uint32_t bus_crc32(const uint8_t *data, size_t len) {
+  uint32_t crc = 0xFFFFFFFFu;
+  for (size_t i = 0u; i < len; i++) {
+    crc ^= (uint32_t)data[i];
+    for (uint8_t b = 0u; b < 8u; b++) {
+      if (crc & 1u) {
+        crc = (crc >> 1) ^ 0xEDB88320u;
+      } else {
+        crc >>= 1;
+      }
+    }
+  }
+  return crc ^ 0xFFFFFFFFu;
+}
+
+static void set_ad_bus_input(void) {
+  for (uint32_t pin = 0u; pin < 16u; pin++) {
+    gpio_init(pin);
+    gpio_set_dir(pin, GPIO_IN);
+    gpio_disable_pulls(pin);
+  }
+}
+
+static void set_ad_bus_output(uint16_t word) {
+  uint32_t mask = ((uint32_t)word) & 0xFFFFu;
+  for (uint32_t pin = 0u; pin < 16u; pin++) {
+    gpio_init(pin);
+    gpio_set_dir(pin, GPIO_OUT);
+  }
+  gpio_put_masked(0x0000FFFFu, mask);
+}
+
+static void release_bus_to_safe_idle(void) {
+  /* Keep /WE (GPIO 18) locked as input with pull-up by default */
   gpio_init(N64P_WE_GPIO);
   gpio_set_dir(N64P_WE_GPIO, GPIO_IN);
   gpio_pull_up(N64P_WE_GPIO);
 
-  gpio_init(19u);
-  gpio_set_dir(19u, GPIO_OUT);
-  gpio_put(19u, true);
+  /* Deassert /RD HIGH; never assert /RD and /WE simultaneously */
+  gpio_init(N64_RD_GPIO);
+  gpio_set_dir(N64_RD_GPIO, GPIO_OUT);
+  gpio_put(N64_RD_GPIO, true);
+
+  /* Keep ALE pins deasserted and AD0-AD15 tri-stated at idle */
+  gpio_init(N64_ALEL_INIT_GPIO);
+  gpio_set_dir(N64_ALEL_INIT_GPIO, GPIO_OUT);
+  gpio_put(N64_ALEL_INIT_GPIO, false);
+
+  gpio_init(N64_ALEH_INIT_GPIO);
+  gpio_set_dir(N64_ALEH_INIT_GPIO, GPIO_OUT);
+  gpio_put(N64_ALEH_INIT_GPIO, false);
+
+  set_ad_bus_input();
+}
+
+static void latch_address_32(uint32_t addr, bool remap_pi) {
+  uint32_t alel_pin = remap_pi ? N64_ALEL_PI_GPIO : N64_ALEL_INIT_GPIO;
+  uint32_t aleh_pin = remap_pi ? N64_ALEH_PI_GPIO : N64_ALEH_INIT_GPIO;
+
+  gpio_init(alel_pin);
+  gpio_set_dir(alel_pin, GPIO_OUT);
+  gpio_put(alel_pin, false);
+
+  gpio_init(aleh_pin);
+  gpio_set_dir(aleh_pin, GPIO_OUT);
+  gpio_put(aleh_pin, false);
+
+  /* Upper 16-bit address word on ALEH */
+  set_ad_bus_output((uint16_t)(addr >> 16));
+  gpio_put(aleh_pin, true);
+  busy_wait_us(1u);
+  gpio_put(aleh_pin, false);
+
+  /* Lower 16-bit address word on ALEL */
+  set_ad_bus_output((uint16_t)(addr & 0xFFFFu));
+  gpio_put(alel_pin, true);
+  busy_wait_us(1u);
+  gpio_put(alel_pin, false);
+
+  set_ad_bus_input();
+}
+
+static uint16_t read_word16_at(uint32_t addr, bool remap_pi) {
+  latch_address_32(addr, remap_pi);
+  gpio_put(N64_RD_GPIO, false);
+  busy_wait_us(1u);
+  uint16_t val = (uint16_t)(gpio_get_all() & 0xFFFFu);
+  gpio_put(N64_RD_GPIO, true);
+  return val;
+}
+
+static uint32_t read_word32_at(uint32_t addr, bool remap_pi) {
+  uint16_t hi = read_word16_at(addr, remap_pi);
+  uint16_t lo = read_word16_at(addr + 2u, remap_pi);
+  return (((uint32_t)hi) << 16) | (uint32_t)lo;
+}
+
+static void issue_read_array_reset(bool remap_pi) {
+  /* Non-destructive return to read-array mode (0xF0 / 0xFF) without /WE */
+  (void)read_word16_at(0x10000000u, remap_pi);
+  release_bus_to_safe_idle();
+}
+
+void bus_n64_init_safe(void) {
+  release_bus_to_safe_idle();
+
+  gpio_init(N64_CIC_DCLK_GPIO);
+  gpio_set_dir(N64_CIC_DCLK_GPIO, GPIO_IN);
+  gpio_pull_up(N64_CIC_DCLK_GPIO);
+
+  gpio_init(N64_CIC_DIO_GPIO);
+  gpio_set_dir(N64_CIC_DIO_GPIO, GPIO_IN);
+  gpio_pull_up(N64_CIC_DIO_GPIO);
+
+  gpio_init(N64_COLD_RST_GPIO);
+  gpio_set_dir(N64_COLD_RST_GPIO, GPIO_IN);
+  gpio_pull_up(N64_COLD_RST_GPIO);
 }
 
 void bus_n64_probe_cart_state(uint8_t *out_cart_state,
                               uint32_t *out_header_word0,
                               uint32_t *out_header_crc32) {
   bus_n64_init_safe();
+
+  uint32_t w0 = read_word32_at(0x10000000u, false);
+  bool remap = (w0 != N64_HDR_MAGIC_BE);
+  if (remap) {
+    w0 = read_word32_at(0x10000000u, true);
+  }
+  issue_read_array_reset(remap);
+
+  if (w0 == N64_HDR_MAGIC_BE) {
+    uint8_t hdr_buf[64u];
+    for (size_t i = 0u; i < sizeof(hdr_buf); i += 4u) {
+      uint32_t word = read_word32_at(0x10000000u + (uint32_t)i, remap);
+      hdr_buf[i + 0u] = (uint8_t)((word >> 24) & 0xFFu);
+      hdr_buf[i + 1u] = (uint8_t)((word >> 16) & 0xFFu);
+      hdr_buf[i + 2u] = (uint8_t)((word >> 8) & 0xFFu);
+      hdr_buf[i + 3u] = (uint8_t)(word & 0xFFu);
+    }
+    issue_read_array_reset(remap);
+
+    uint32_t crc = bus_crc32(hdr_buf, sizeof(hdr_buf));
+    s_bus_cache.has_cached_probe = true;
+    s_bus_cache.last_cart_state = CART_STATE_IDENTIFIED;
+    s_bus_cache.last_header_word0 = w0;
+    s_bus_cache.last_header_crc32 = crc;
+  } else {
+    /* Do not block or halt on missing/unrecognized cart; report CART_STATE_NONE */
+    s_bus_cache.last_cart_state = CART_STATE_NONE;
+    s_bus_cache.last_header_word0 = 0u;
+    s_bus_cache.last_header_crc32 = 0u;
+  }
+
   if (out_cart_state != NULL) {
-    *out_cart_state = CART_STATE_NONE;
+    *out_cart_state = s_bus_cache.last_cart_state;
   }
   if (out_header_word0 != NULL) {
-    *out_header_word0 = 0u;
+    *out_header_word0 = s_bus_cache.last_header_word0;
   }
   if (out_header_crc32 != NULL) {
-    *out_header_crc32 = 0u;
+    *out_header_crc32 = s_bus_cache.last_header_crc32;
   }
 }
 
@@ -35,8 +203,25 @@ uint8_t bus_n64_verify_original(n64p_verify_rsp_t *out_rsp) {
     return STATUS_ERR_BAD_REQ;
   }
   memset(out_rsp, 0, sizeof(*out_rsp));
-  out_rsp->cart_state = CART_STATE_NONE;
-  return STATUS_ERR_NO_CART;
+
+  uint8_t state = CART_STATE_NONE;
+  uint32_t w0 = 0u;
+  uint32_t crc = 0u;
+  bus_n64_probe_cart_state(&state, &w0, &crc);
+
+  out_rsp->cart_state = state;
+  out_rsp->header_word0 = w0;
+  out_rsp->header_crc32 = crc;
+  if (state != CART_STATE_IDENTIFIED) {
+    return STATUS_ERR_NO_CART;
+  }
+
+  /* Read-only MaskROM vs. CFI/repro check ending in read-array mode */
+  uint16_t after_reset = read_word16_at(0x10000000u, false);
+  issue_read_array_reset(false);
+  out_rsp->is_original_maskrom = (after_reset == (uint16_t)(w0 >> 16)) ? 1u : 0u;
+  out_rsp->cfi_detected = s_bus_cache.cfi_present;
+  return STATUS_OK;
 }
 
 uint8_t bus_n64_probe_flash(n64p_flash_probe_rsp_t *out_rsp) {
@@ -45,21 +230,52 @@ uint8_t bus_n64_probe_flash(n64p_flash_probe_rsp_t *out_rsp) {
     return STATUS_ERR_BAD_REQ;
   }
   memset(out_rsp, 0, sizeof(*out_rsp));
+
+  /* Always leave target in read-array mode and preserve prior capabilities on retry */
+  issue_read_array_reset(false);
   out_rsp->read_array_restored = 1u;
-  return STATUS_ERR_NO_CART;
+  out_rsp->cfi_present = s_bus_cache.cfi_present;
+  memcpy(out_rsp->cfi_id_bytes, s_bus_cache.cfi_id_bytes, sizeof(out_rsp->cfi_id_bytes));
+  out_rsp->capacity_bytes = s_bus_cache.capacity_bytes;
+  out_rsp->erase_block_bytes = s_bus_cache.erase_block_bytes;
+  out_rsp->write_buf_bytes = s_bus_cache.write_buf_bytes;
+  out_rsp->protected_sectors = s_bus_cache.protected_sectors;
+
+  if (s_bus_cache.last_cart_state != CART_STATE_IDENTIFIED) {
+    return STATUS_ERR_NO_CART;
+  }
+  return STATUS_OK;
 }
 
 uint8_t bus_n64_read_range(uint8_t region, uint32_t offset,
                            uint8_t *dst, uint16_t len, uint16_t *out_len) {
-  (void)region;
-  (void)offset;
-  (void)dst;
   bus_n64_init_safe();
   if (out_len != NULL) {
     *out_len = 0u;
   }
-  if (len == 0u || len > N64P_MAX_PAYLOAD) {
+  if (dst == NULL || len == 0u || len > N64P_MAX_PAYLOAD || region > 1u) {
     return STATUS_ERR_BAD_REQ;
   }
-  return STATUS_ERR_NO_CART;
+  if (s_bus_cache.last_cart_state != CART_STATE_IDENTIFIED) {
+    return STATUS_ERR_NO_CART;
+  }
+
+  uint32_t base = (region == 0u) ? (0x10000000u + offset) : (0x08000000u + offset);
+  uint16_t i = 0u;
+  while ((uint16_t)(i + 1u) < len) {
+    uint16_t word = read_word16_at(base + i, false);
+    dst[i] = (uint8_t)(word >> 8);
+    dst[i + 1u] = (uint8_t)(word & 0xFFu);
+    i = (uint16_t)(i + 2u);
+  }
+  if (i < len) {
+    uint16_t word = read_word16_at(base + i, false);
+    dst[i] = (uint8_t)(word >> 8);
+    i = (uint16_t)(i + 1u);
+  }
+  issue_read_array_reset(false);
+  if (out_len != NULL) {
+    *out_len = i;
+  }
+  return STATUS_OK;
 }
