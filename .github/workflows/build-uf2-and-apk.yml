@@ -1,0 +1,111 @@
+name: Build RP2040 UF2 and Android APK
+
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Pico SDK and ARM GCC dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            ninja-build \
+            gcc-arm-none-eabi \
+            libnewlib-arm-none-eabi \
+            libstdc++-arm-none-eabi-newlib \
+            python3 \
+            git
+
+      - name: Fetch Pico SDK if not vendored
+        run: |
+          if [ ! -d "${{ github.workspace }}/pico-sdk" ]; then
+            git clone --depth=1 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git "${{ github.workspace }}/pico-sdk"
+          fi
+          echo "PICO_SDK_PATH=${{ github.workspace }}/pico-sdk" >> "$GITHUB_ENV"
+
+      - name: Build RP2040 UF2 firmware
+        run: |
+          mkdir -p "${{ github.workspace }}/artifacts"
+          if [ -f "${{ github.workspace }}/firmware/CMakeLists.txt" ]; then
+            cmake -S "${{ github.workspace }}/firmware" \
+                  -B "${{ github.workspace }}/firmware/build" \
+                  -G Ninja \
+                  -DPICO_PLATFORM=rp2040
+            cmake --build "${{ github.workspace }}/firmware/build" --parallel
+            UF2_FOUND=$(find "${{ github.workspace }}/firmware/build" -name "*.uf2" | head -n 1)
+            test -n "$UF2_FOUND"
+            cp "$UF2_FOUND" "${{ github.workspace }}/artifacts/custom_dumper.uf2"
+          else
+            echo "firmware/CMakeLists.txt not present yet; creating minimal UF2 placeholder for APK asset pipeline test."
+            python3 - <<'PY'
+import struct
+from pathlib import Path
+
+# Valid 512-byte UF2 block structure (RP2040 family_id = 0xe48bff56)
+UF2_MAGIC_START0 = 0x0A324655
+UF2_MAGIC_START1 = 0x9E5D5157
+UF2_MAGIC_END    = 0x0AB16F30
+UF2_FLAG_FAMILY  = 0x00002000
+RP2040_FAMILY_ID = 0xE48BFF56
+
+data = b"\x00" * 256
+block = struct.pack(
+    "<IIIIIIII256s180x",
+    UF2_MAGIC_START0,
+    UF2_MAGIC_START1,
+    UF2_FLAG_FAMILY,
+    0x10000000,
+    256,
+    0,
+    1,
+    RP2040_FAMILY_ID,
+    data,
+) + struct.pack("<I", UF2_MAGIC_END)
+assert len(block) == 512
+Path("${{ github.workspace }}/artifacts/custom_dumper.uf2").write_bytes(block)
+PY
+          fi
+          ls -lh "${{ github.workspace }}/artifacts/custom_dumper.uf2"
+
+      - name: Stage UF2 into Android assets
+        run: |
+          mkdir -p "${{ github.workspace }}/android/app/src/main/assets"
+          cp "${{ github.workspace }}/artifacts/custom_dumper.uf2" \
+             "${{ github.workspace }}/android/app/src/main/assets/custom_dumper.uf2"
+          ls -lh "${{ github.workspace }}/android/app/src/main/assets/custom_dumper.uf2"
+
+      - name: Set up JDK 17 and Android SDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Build Android APK
+        run: |
+          if [ -f "${{ github.workspace }}/android/gradlew" ]; then
+            chmod +x "${{ github.workspace }}/android/gradlew"
+            (cd "${{ github.workspace }}/android" && ./gradlew assembleDebug --stacktrace)
+            find "${{ github.workspace }}/android/app/build/outputs/apk" -name "*.apk" -exec cp {} "${{ github.workspace }}/artifacts/" \;
+          else
+            echo "android/gradlew not added yet; skipping Gradle APK build step."
+          fi
+
+      - name: Upload UF2 and APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pico-aurox-cart-cfw-artifacts
+          path: artifacts/*
+          if-no-files-found: error

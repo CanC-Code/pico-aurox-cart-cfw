@@ -1,0 +1,14 @@
+# Build outputs
+firmware/build/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+
+# Staged build artifacts (generated in CI or local build)
+android/app/src/main/assets/*.uf2
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
