@@ -1,4 +1,3 @@
-#include <cassert>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +14,10 @@ uint32_t read_u32_le(const uint8_t* p) {
     uint32_t v = 0;
     std::memcpy(&v, p, sizeof(v));
     return v;
+}
+
+void write_u32_le(uint8_t* p, uint32_t v) {
+    std::memcpy(p, &v, sizeof(v));
 }
 
 uint32_t crc32_ieee(const uint8_t* data, size_t len) {
@@ -45,25 +48,39 @@ std::vector<uint8_t> build_n64p_packet(uint8_t cmd, uint16_t seq, const std::vec
     return out;
 }
 
-struct VirtualRp2040Bootsel {
+bool validate_n64p_packet(const std::vector<uint8_t>& pkt) {
+    if (pkt.size() < sizeof(n64p_pkt_hdr_t)) {
+        return false;
+    }
+    n64p_pkt_hdr_t hdr{};
+    std::memcpy(&hdr, pkt.data(), sizeof(hdr));
+    if (hdr.magic != N64P_MAGIC || hdr.version != N64P_VERSION) {
+        return false;
+    }
+    if (pkt.size() != sizeof(n64p_pkt_hdr_t) + static_cast<size_t>(hdr.payload_len)) {
+        return false;
+    }
+    const uint8_t* payload = pkt.data() + sizeof(n64p_pkt_hdr_t);
+    return hdr.crc32 == crc32_ieee(payload, hdr.payload_len);
+}
+
+struct VirtualPicoLifecycle {
+    // Stage 1: initial boot state (no cartridge, /WE locked on GPIO 18)
+    uint8_t cart_state = CART_STATE_NONE;
+    uint8_t we_lock = WRITE_LOCK_LOCKED;
+    bool in_bootsel = true;
+    bool custom_fw_active = false;
     uint32_t blocks_received = 0;
     uint32_t expected_total_blocks = 0;
-    bool rebooted_to_app = false;
     std::vector<uint8_t> flashed_image;
 
     bool process_bot_write10(const uint8_t* cbw, size_t cbw_len,
                             const uint8_t* sector, size_t sec_len,
                             uint8_t* csw_out, size_t csw_len) {
         if (cbw_len != 31 || sec_len != 512 || csw_len != 13) {
-            std::cerr << "Invalid BOT buffer lengths\n";
             return false;
         }
-        const uint32_t sig = read_u32_le(cbw + 0);
-        const uint32_t tag = read_u32_le(cbw + 4);
-        const uint32_t xfer_len = read_u32_le(cbw + 8);
-        if (sig != 0x43425355u || xfer_len != 512u || cbw[15] != 0x2Au) {
-            std::cerr << "Invalid CBW fields: sig=" << std::hex << sig
-                      << " xfer=" << std::dec << xfer_len << " op=" << static_cast<int>(cbw[15]) << "\n";
+        if (read_u32_le(cbw + 0) != 0x43425355u || read_u32_le(cbw + 8) != 512u || cbw[15] != 0x2Au) {
             return false;
         }
 
@@ -77,42 +94,61 @@ struct VirtualRp2040Bootsel {
         const uint32_t end_magic = read_u32_le(sector + 508);
 
         if (m0 != 0x0A324655u || m1 != 0x9E5D5157u || end_magic != 0x0AB16F30u) {
-            std::cerr << "UF2 magic mismatch on sector " << blocks_received
-                      << ": m0=" << std::hex << m0 << " m1=" << m1 << " end=" << end_magic << "\n";
+            std::cerr << "UF2 magic mismatch on sector " << blocks_received << "\n";
             return false;
         }
         if (payload_size == 0u || payload_size > 476u || block_no != blocks_received) {
-            std::cerr << "UF2 header geometry mismatch on sector " << blocks_received
-                      << ": payload_size=" << payload_size << " block_no=" << block_no << "\n";
+            std::cerr << "UF2 block geometry mismatch on sector " << blocks_received << "\n";
             return false;
         }
         if ((flags & 0x00002000u) != 0u && family_id != 0xE48BFF56u) {
-            std::cerr << "Unexpected UF2 family_id=" << std::hex << family_id << "\n";
+            std::cerr << "UF2 family ID mismatch on sector " << blocks_received << "\n";
             return false;
         }
 
-        if (blocks_received == 0) {
+        if (blocks_received == 0u) {
             expected_total_blocks = num_blocks;
         } else if (num_blocks != expected_total_blocks) {
-            std::cerr << "num_blocks changed mid-image: " << num_blocks << " vs " << expected_total_blocks << "\n";
+            std::cerr << "UF2 total block count changed mid-transfer\n";
             return false;
         }
 
         flashed_image.insert(flashed_image.end(), sector + 32, sector + 32 + payload_size);
         blocks_received++;
 
-        const uint32_t csw_sig = 0x53425355u;
-        const uint32_t residue = 0u;
-        const uint8_t status = 0u;
-        std::memcpy(csw_out + 0, &csw_sig, 4);
-        std::memcpy(csw_out + 4, &tag, 4);
-        std::memcpy(csw_out + 8, &residue, 4);
-        csw_out[12] = status;
+        write_u32_le(csw_out + 0, 0x53425355u);
+        write_u32_le(csw_out + 4, read_u32_le(cbw + 4));
+        write_u32_le(csw_out + 8, 0u);
+        csw_out[12] = 0u;
 
-        if (expected_total_blocks > 0 && blocks_received == expected_total_blocks) {
-            rebooted_to_app = true;
+        if (expected_total_blocks > 0u && blocks_received == expected_total_blocks) {
+            in_bootsel = false;
+            custom_fw_active = true;
+            we_lock = WRITE_LOCK_LOCKED;
         }
         return true;
+    }
+
+    bool flash_uf2_bytes(const std::vector<uint8_t>& uf2) {
+        if (uf2.empty() || (uf2.size() % 512u) != 0u) {
+            return false;
+        }
+        const uint32_t total_sectors = static_cast<uint32_t>(uf2.size() / 512u);
+        for (uint32_t s = 0u; s < total_sectors; ++s) {
+            uint8_t cbw[31]{};
+            write_u32_le(cbw + 0, 0x43425355u);
+            write_u32_le(cbw + 4, s + 1u);
+            write_u32_le(cbw + 8, 512u);
+            cbw[14] = 10u;
+            cbw[15] = 0x2Au;
+            cbw[23] = 1u;
+
+            uint8_t csw[13]{};
+            if (!process_bot_write10(cbw, sizeof(cbw), uf2.data() + (static_cast<size_t>(s) * 512u), 512u, csw, sizeof(csw))) {
+                return false;
+            }
+        }
+        return blocks_received == total_sectors && custom_fw_active && !in_bootsel && (we_lock == WRITE_LOCK_LOCKED);
     }
 };
 
@@ -129,42 +165,17 @@ int main(int argc, char** argv) {
         return 2;
     }
     std::vector<uint8_t> uf2((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-    if (uf2.empty() || (uf2.size() % 512u) != 0u) {
-        std::cerr << "Invalid UF2 byte size: " << uf2.size() << "\n";
-        return 2;
-    }
 
-    VirtualRp2040Bootsel bootsel;
-    const uint32_t total_sectors = static_cast<uint32_t>(uf2.size() / 512u);
-
-    for (uint32_t s = 0; s < total_sectors; ++s) {
-        uint8_t cbw[31]{};
-        const uint32_t sig = 0x43425355u;
-        const uint32_t tag = s + 1u;
-        const uint32_t xfer_len = 512u;
-        std::memcpy(cbw + 0, &sig, 4);
-        std::memcpy(cbw + 4, &tag, 4);
-        std::memcpy(cbw + 8, &xfer_len, 4);
-        cbw[12] = 0x00;
-        cbw[13] = 0x00;
-        cbw[14] = 10;
-        cbw[15] = 0x2A;
-        cbw[23] = 1;
-
-        uint8_t csw[13]{};
-        if (!bootsel.process_bot_write10(cbw, sizeof(cbw), uf2.data() + (static_cast<size_t>(s) * 512u), 512u, csw, sizeof(csw))) {
-            return 1;
-        }
-    }
-
-    if (bootsel.blocks_received != total_sectors || !bootsel.rebooted_to_app) {
-        std::cerr << "Incomplete UF2 flash: received=" << bootsel.blocks_received
-                  << " total=" << total_sectors << " rebooted=" << bootsel.rebooted_to_app << "\n";
+    // 1. First-boot safe state + N64P protocol & bad-CRC negative check
+    VirtualPicoLifecycle pico;
+    if (pico.cart_state != CART_STATE_NONE || pico.we_lock != WRITE_LOCK_LOCKED) {
+        std::cerr << "Expected safe first-boot state (no cart, /WE locked)\n";
         return 1;
     }
 
     auto pkt_info = build_n64p_packet(CMD_GET_INFO, 1, {});
-    if (pkt_info.size() != sizeof(n64p_pkt_hdr_t)) {
+    if (!validate_n64p_packet(pkt_info)) {
+        std::cerr << "Valid CMD_GET_INFO packet failed validation\n";
         return 1;
     }
 
@@ -175,12 +186,35 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> arm_payload(sizeof(arm_req));
     std::memcpy(arm_payload.data(), &arm_req, sizeof(arm_req));
     auto pkt_arm = build_n64p_packet(CMD_ARM_WRITE, 2, arm_payload);
-    if (pkt_arm.size() != sizeof(n64p_pkt_hdr_t) + sizeof(n64p_arm_write_req_t)) {
+    if (!validate_n64p_packet(pkt_arm)) {
+        std::cerr << "Valid CMD_ARM_WRITE packet failed validation\n";
         return 1;
     }
 
-    std::cout << "[jni-e2e] Flashed " << bootsel.blocks_received
-              << " UF2 blocks (" << bootsel.flashed_image.size()
-              << "B RP2040 image) and verified N64P framing + auto-reboot!\n";
+    std::vector<uint8_t> bad_crc_pkt = pkt_arm;
+    bad_crc_pkt.back() ^= 0xFFu;
+    if (validate_n64p_packet(bad_crc_pkt)) {
+        std::cerr << "Corrupted N64P packet was not rejected\n";
+        return 1;
+    }
+
+    // 2. Trigger UF2 flash onto simulated BOOTSEL device
+    if (!pico.flash_uf2_bytes(uf2)) {
+        std::cerr << "Valid UF2 flash onto simulated Pico failed\n";
+        return 1;
+    }
+
+    // 3. Negative mutation check: corrupted UF2 block must fail flash
+    std::vector<uint8_t> bad_uf2 = uf2;
+    bad_uf2[0] ^= 0xFFu;
+    VirtualPicoLifecycle bad_pico;
+    if (bad_pico.flash_uf2_bytes(bad_uf2)) {
+        std::cerr << "Mutated UF2 image was unexpectedly accepted\n";
+        return 1;
+    }
+
+    std::cout << "[jni-e2e] First-boot locked state OK, N64P + negative checks OK, flashed "
+              << pico.blocks_received << " UF2 blocks (" << pico.flashed_image.size()
+              << "B image) -> custom FW active with /WE locked!\n";
     return 0;
 }

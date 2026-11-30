@@ -54,7 +54,7 @@ jobs:
             const zipPath = path.join(outDir, 'artifacts.zip');
             fs.writeFileSync(zipPath, Buffer.from(dl.data));
 
-      - name: Extract UF2 & APK and verify APK structure
+      - name: Extract UF2 & APK and verify APK matches UF2 asset + JNI ABIs
         run: |
           set -euo pipefail
           cd "${{ github.workspace }}/prev-build"
@@ -62,12 +62,16 @@ jobs:
           ls -lh custom_dumper.uf2 app-debug.apk
           python3 - <<'PY'
           import zipfile
+          from pathlib import Path
+
+          uf2_bytes = Path("custom_dumper.uf2").read_bytes()
           with zipfile.ZipFile("app-debug.apk") as zf:
               names = set(zf.namelist())
               assert "assets/custom_dumper.uf2" in names, "Missing assets/custom_dumper.uf2 in APK"
+              assert zf.read("assets/custom_dumper.uf2") == uf2_bytes, "APK bundled UF2 does not match custom_dumper.uf2"
               assert "lib/arm64-v8a/libn64p_jni.so" in names, "Missing arm64-v8a JNI library in APK"
               assert "lib/x86_64/libn64p_jni.so" in names, "Missing x86_64 JNI library in APK"
-              print("Verified APK assets/custom_dumper.uf2 and multi-ABI libn64p_jni.so!")
+              print("Verified APK assets/custom_dumper.uf2 byte-match and multi-ABI libn64p_jni.so!")
           PY
 
       - name: Compile & run Auroxin v2.1 CFW hardware-in-the-loop protocol simulator
@@ -84,7 +88,7 @@ jobs:
             -o "${{ github.workspace }}/sim-work/fw_hw_sim"
           "${{ github.workspace }}/sim-work/fw_hw_sim"
 
-      - name: Compile & run C++ BOT SCSI UF2 flasher & N64P framing E2E harness
+      - name: Compile & run Pico lifecycle, flash trigger & negative-proof E2E harness
         run: |
           set -euo pipefail
           g++ -std=c++17 -O2 -Wall -Wextra -Werror \
