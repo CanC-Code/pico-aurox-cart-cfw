@@ -186,8 +186,10 @@ class MainActivity : AppCompatActivity() {
         selectedRomBytesData = loaded.second
         val shaPrefix = WriteGuardManager.sha256Hex(loaded.second).take(10)
         val hdrInfo = describeRomHeader(loaded.second)
-        txtSelectedRom.text = "ROM Image : ${loaded.first} (${loaded.second.size}B, $hdrInfo, $shaPrefix)"
-        lastActionText = "Loaded ROM ${loaded.first} [$hdrInfo]"
+        val meta = extractBigEndianTitleAndCode(loaded.second)
+        val metaSuffix = if (meta != null) " | $meta" else ""
+        txtSelectedRom.text = "ROM Image : ${loaded.first} (${loaded.second.size}B, $hdrInfo, $shaPrefix)$metaSuffix"
+        lastActionText = "Loaded ROM ${loaded.first} [$hdrInfo]$metaSuffix"
       } else {
         lastActionText = "Selected ROM image is empty or unreadable"
       }
@@ -489,6 +491,42 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private fun extractBigEndianTitleAndCode(bytes: ByteArray): String? {
+    if (bytes.size < 0x40) return null
+    val magic = ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.BIG_ENDIAN).int
+    val be = when (magic) {
+      0x80371240.toInt() -> bytes
+      0x37804012 -> {
+        val out = ByteArray(0x40)
+        var i = 0
+        while (i + 1 < 0x40) {
+          out[i] = bytes[i + 1]
+          out[i + 1] = bytes[i]
+          i += 2
+        }
+        out
+      }
+      0x40123780 -> {
+        val out = ByteArray(0x40)
+        var i = 0
+        while (i + 3 < 0x40) {
+          out[i] = bytes[i + 3]
+          out[i + 1] = bytes[i + 2]
+          out[i + 2] = bytes[i + 1]
+          out[i + 3] = bytes[i]
+          i += 4
+        }
+        out
+      }
+      else -> return null
+    }
+    val title = String(be, 0x20, 20, Charsets.ISO_8859_1).trim()
+    val code = String(be, 0x3B, 4, Charsets.ISO_8859_1).trim()
+    val labelTitle = if (title.isNotEmpty()) title else "UNTITLED"
+    val labelCode = if (code.isNotEmpty()) code else "----"
+    return "$labelTitle [$labelCode]"
+  }
+
   private fun normalizeToBigEndianZ64(bytes: ByteArray): Pair<ByteArray, String> {
     if (bytes.size < 4) return Pair(bytes, "RAW")
     val magic = ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.BIG_ENDIAN).int
@@ -559,6 +597,7 @@ class MainActivity : AppCompatActivity() {
       val (txBytes, normMode) = withContext(Dispatchers.Default) {
         normalizeToBigEndianZ64(img)
       }
+      appendLog("Flash bus mode: $normMode (${txBytes.size}B)")
       val res = withContext(Dispatchers.IO) {
         pfd.use { descriptor ->
           UsbSessionManager.flashImageWithVerification(
