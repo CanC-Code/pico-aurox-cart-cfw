@@ -74,7 +74,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "${{ github.workspace }}/sim-work"
-          gcc -O2 -Wall -Wextra \
+          gcc -std=c11 -O2 -Wall -Wextra -Werror \
+            -I"${{ github.workspace }}/tests/sim/mock_sdk" \
             -I"${{ github.workspace }}/shared/include" \
             -I"${{ github.workspace }}/firmware/src" \
             "${{ github.workspace }}/tests/sim/fw_hw_sim.c" \
