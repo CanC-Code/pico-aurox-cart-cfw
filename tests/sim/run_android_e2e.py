@@ -82,12 +82,14 @@ def attach_usbip(busid: str = "1-1"):
     run(["sudo", "usbip", "detach", "-p", "00"], check=False)
     time.sleep(0.4)
     run(["sudo", "usbip", "attach", "-r", "127.0.0.1", "-b", busid], check=True)
+    run(["sudo", "chmod", "-R", "666", "/dev/bus/usb"], check=False)
     time.sleep(1.5)
 
 
 def main():
-    artifacts_dir = Path(os.environ["ARTIFACTS_DIR"]).resolve()
-    work_dir = Path(os.environ["SIM_WORK_DIR"]).resolve()
+    repo_root = Path(__file__).resolve().parents[2]
+    artifacts_dir = Path(os.environ.get("ARTIFACTS_DIR", repo_root / "prev-build")).resolve()
+    work_dir = Path(os.environ.get("SIM_WORK_DIR", repo_root / "sim-work")).resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
 
     uf2_path = artifacts_dir / "custom_dumper.uf2"
