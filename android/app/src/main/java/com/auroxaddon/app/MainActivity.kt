@@ -489,6 +489,42 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private fun normalizeToBigEndianZ64(bytes: ByteArray): Pair<ByteArray, String> {
+    if (bytes.size < 4) return Pair(bytes, "RAW")
+    val magic = ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.BIG_ENDIAN).int
+    return when (magic) {
+      0x80371240.toInt() -> Pair(bytes, "Z64-BE")
+      0x37804012 -> {
+        val out = bytes.copyOf()
+        var i = 0
+        while (i + 1 < out.size) {
+          val tmp = out[i]
+          out[i] = out[i + 1]
+          out[i + 1] = tmp
+          i += 2
+        }
+        Pair(out, "V64-SW->Z64-BE")
+      }
+      0x40123780 -> {
+        val out = bytes.copyOf()
+        var i = 0
+        while (i + 3 < out.size) {
+          val b0 = out[i]
+          val b1 = out[i + 1]
+          val b2 = out[i + 2]
+          val b3 = out[i + 3]
+          out[i] = b3
+          out[i + 1] = b2
+          out[i + 2] = b1
+          out[i + 3] = b0
+          i += 4
+        }
+        Pair(out, "N64-LE->Z64-BE")
+      }
+      else -> Pair(bytes, "RAW")
+    }
+  }
+
   private fun startCartridgeFlashJob() {
     val img = selectedRomBytesData
     if (img == null || img.isEmpty()) {
@@ -520,12 +556,15 @@ class MainActivity : AppCompatActivity() {
       progressBar.progress = 0
       txtProgressDetail.text = "0 / ${img.size} bytes (0%)"
 
+      val (txBytes, normMode) = withContext(Dispatchers.Default) {
+        normalizeToBigEndianZ64(img)
+      }
       val res = withContext(Dispatchers.IO) {
         pfd.use { descriptor ->
           UsbSessionManager.flashImageWithVerification(
             fd = descriptor.fd,
             region = 0,
-            imageBytes = img,
+            imageBytes = txBytes,
             startSeq = nextSeq(),
             isCancelled = { !coroutineContext[Job]?.isActive!! },
             onProgress = { done, total ->
