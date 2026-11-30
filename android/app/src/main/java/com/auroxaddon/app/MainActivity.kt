@@ -187,7 +187,9 @@ class MainActivity : AppCompatActivity() {
         val shaPrefix = WriteGuardManager.sha256Hex(loaded.second).take(10)
         val hdrInfo = describeRomHeader(loaded.second)
         val meta = extractBigEndianTitleAndCode(loaded.second)
-        val metaSuffix = if (meta != null) " | $meta" else ""
+        val cic = detectCicFromBootcode(loaded.second)
+        val metaParts = listOfNotNull(meta, cic).joinToString(" | ")
+        val metaSuffix = if (metaParts.isNotEmpty()) " | $metaParts" else ""
         txtSelectedRom.text = "ROM Image : ${loaded.first} (${loaded.second.size}B, $hdrInfo, $shaPrefix)$metaSuffix"
         lastActionText = "Loaded ROM ${loaded.first} [$hdrInfo]$metaSuffix"
       } else {
@@ -491,6 +493,67 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private fun toBigEndianPrefix(bytes: ByteArray, len: Int): ByteArray? {
+    if (bytes.size < len) return null
+    val magic = ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.BIG_ENDIAN).int
+    return when (magic) {
+      0x80371240.toInt() -> bytes.copyOf(len)
+      0x37804012 -> {
+        val out = ByteArray(len)
+        var i = 0
+        while (i + 1 < len) {
+          out[i] = bytes[i + 1]
+          out[i + 1] = bytes[i]
+          i += 2
+        }
+        out
+      }
+      0x40123780 -> {
+        val out = ByteArray(len)
+        var i = 0
+        while (i + 3 < len) {
+          out[i] = bytes[i + 3]
+          out[i + 1] = bytes[i + 2]
+          out[i + 2] = bytes[i + 1]
+          out[i + 3] = bytes[i]
+          i += 4
+        }
+        out
+      }
+      else -> null
+    }
+  }
+
+  private fun detectCicFromBootcode(bytes: ByteArray): String? {
+    val bootBlock = toBigEndianPrefix(bytes, 0x1000) ?: return null
+    var crc = 0xFFFFFFFFL
+    for (idx in 0x40 until 0x1000) {
+      crc = crc xor (bootBlock[idx].toLong() and 0xFFL)
+      for (bit in 0 until 8) {
+        crc = if ((crc and 1L) != 0L) {
+          (crc ushr 1) xor 0xEDB88320L
+        } else {
+          crc ushr 1
+        }
+      }
+    }
+    val digest = (crc xor 0xFFFFFFFFL) and 0xFFFFFFFFL
+    val name = when (digest) {
+      0x9AF30466L -> "CIC-6101"
+      0x6D089C64L -> "CIC-6102"
+      0x211BA9FBL -> "CIC-6103"
+      0x520D9ABBL -> "CIC-6105"
+      0x266C376CL -> "CIC-6106"
+      0x12706049L -> "CIC-7101"
+      0x0E018159L -> "CIC-8303"
+      0xCD19FEF1L -> "CIC-iQue1"
+      0xB98CED9AL -> "CIC-iQue2"
+      0xE71C2766L -> "CIC-iQue3"
+      else -> "CIC-0x${java.lang.Long.toHexString(digest).uppercase(Locale.US)}"
+    }
+    return name
+  }
+
   private fun extractBigEndianTitleAndCode(bytes: ByteArray): String? {
     if (bytes.size < 0x40) return null
     val magic = ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.BIG_ENDIAN).int
@@ -621,8 +684,8 @@ class MainActivity : AppCompatActivity() {
       twoStepConfirmed = false
       cardProgress.visibility = View.GONE
       lastActionText = res.fold(
-        onSuccess = { written -> "Flashed & verified $written bytes ($selectedRomLabel); /WE locked" },
-        onFailure = { err -> "Flash aborted: ${err.message} (/WE locked)" }
+        onSuccess = { written -> "Flashed & verified $written bytes [$normMode] ($selectedRomLabel); /WE locked" },
+        onFailure = { err -> "Flash aborted [$normMode]: ${err.message} (/WE locked)" }
       )
       appendLog(lastActionText)
       updateBadgesAndTelemetry()
