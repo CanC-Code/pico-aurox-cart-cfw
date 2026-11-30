@@ -158,6 +158,19 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private fun describeRomHeader(bytes: ByteArray): String {
+    if (bytes.size < 4) return "short(${bytes.size}B)"
+    val magic = ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.BIG_ENDIAN).int
+    val fmt = when (magic) {
+      0x80371240.toInt() -> "Z64-BE"
+      0x37804012 -> "V64-SW"
+      0x40123780 -> "N64-LE"
+      else -> "HDR-0x${Integer.toHexString(magic).uppercase(Locale.US)}"
+    }
+    val alignNote = if ((bytes.size and 1) == 0) "16b-aligned" else "ODD-LEN"
+    return "$fmt,$alignNote"
+  }
+
   private val selectRomImageLauncher = registerForActivityResult(
     ActivityResultContracts.OpenDocument()
   ) { uri: Uri? ->
@@ -172,8 +185,9 @@ class MainActivity : AppCompatActivity() {
         selectedRomLabel = loaded.first
         selectedRomBytesData = loaded.second
         val shaPrefix = WriteGuardManager.sha256Hex(loaded.second).take(10)
-        txtSelectedRom.text = "ROM Image : ${loaded.first} (${loaded.second.size}B, $shaPrefix)"
-        lastActionText = "Loaded ROM image ${loaded.first} (${loaded.second.size}B)"
+        val hdrInfo = describeRomHeader(loaded.second)
+        txtSelectedRom.text = "ROM Image : ${loaded.first} (${loaded.second.size}B, $hdrInfo, $shaPrefix)"
+        lastActionText = "Loaded ROM ${loaded.first} [$hdrInfo]"
       } else {
         lastActionText = "Selected ROM image is empty or unreadable"
       }
