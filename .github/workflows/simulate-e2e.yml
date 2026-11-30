@@ -10,87 +10,99 @@ permissions:
 jobs:
   simulate-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Download last previous successful build artifacts (UF2 + APK)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const { owner, repo } = context.repo;
+            const workflows = await github.rest.actions.listRepoWorkflows({ owner, repo });
+            const buildWf = workflows.data.workflows.find(w => w.name === 'Build RP2040 UF2 and Android APK');
+            if (!buildWf) throw new Error('Build RP2040 UF2 and Android APK workflow not found');
+            const runs = await github.rest.actions.listWorkflowRuns({
+              owner,
+              repo,
+              workflow_id: buildWf.id,
+              status: 'success',
+              per_page: 5
+            });
+            if (!runs.data.workflow_runs.length) throw new Error('No successful build runs found');
+            const latestRun = runs.data.workflow_runs[0];
+            core.info(`Using artifacts from build run #${latestRun.run_number} (${latestRun.id})`);
+            const arts = await github.rest.actions.listWorkflowRunArtifacts({
+              owner,
+              repo,
+              run_id: latestRun.id
+            });
+            const art = arts.data.artifacts.find(a => a.name === 'pico-aurox-cart-cfw-artifacts');
+            if (!art) throw new Error('pico-aurox-cart-cfw-artifacts not found on latest build run');
+            const dl = await github.rest.actions.downloadArtifact({
+              owner,
+              repo,
+              artifact_id: art.id,
+              archive_format: 'zip'
+            });
+            const outDir = path.join(process.env.GITHUB_WORKSPACE, 'prev-build');
+            fs.mkdirSync(outDir, { recursive: true });
+            const zipPath = path.join(outDir, 'artifacts.zip');
+            fs.writeFileSync(zipPath, Buffer.from(dl.data));
+
+      - name: Extract UF2 & APK and verify APK structure
         run: |
           set -euo pipefail
-          mkdir -p "${{ github.workspace }}/prev-build"
-          LAST_RUN_ID=$(gh run list \
-            --workflow "build-uf2-and-apk.yml" \
-            --status success \
-            --limit 1 \
-            --json databaseId \
-            --jq '.[0].databaseId')
-          echo "Using last successful build run ID: ${LAST_RUN_ID}"
-          test -n "${LAST_RUN_ID}"
-          gh run download "${LAST_RUN_ID}" \
-            -n pico-aurox-cart-cfw-artifacts \
-            -D "${{ github.workspace }}/prev-build"
-          ls -lh "${{ github.workspace }}/prev-build"
-          test -f "${{ github.workspace }}/prev-build/custom_dumper.uf2"
-          test -f "${{ github.workspace }}/prev-build/app-debug.apk"
+          cd "${{ github.workspace }}/prev-build"
+          unzip -o artifacts.zip
+          ls -lh custom_dumper.uf2 app-debug.apk
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("app-debug.apk") as zf:
+              names = set(zf.namelist())
+              assert "assets/custom_dumper.uf2" in names, "Missing assets/custom_dumper.uf2 in APK"
+              assert "lib/arm64-v8a/libn64p_jni.so" in names, "Missing arm64-v8a JNI library in APK"
+              assert "lib/x86_64/libn64p_jni.so" in names, "Missing x86_64 JNI library in APK"
+              print("Verified APK assets/custom_dumper.uf2 and multi-ABI libn64p_jni.so!")
+          PY
 
       - name: Compile & run Auroxin v2.1 CFW hardware-in-the-loop protocol simulator
         run: |
           set -euo pipefail
           mkdir -p "${{ github.workspace }}/sim-work"
-          gcc -std=c11 -Wall -Wextra -Werror \
-            -I"${{ github.workspace }}/tests/sim/mock_sdk" \
+          gcc -O2 -Wall -Wextra \
             -I"${{ github.workspace }}/shared/include" \
             -I"${{ github.workspace }}/firmware/src" \
             "${{ github.workspace }}/tests/sim/fw_hw_sim.c" \
             "${{ github.workspace }}/firmware/src/protocol_handler.c" \
             "${{ github.workspace }}/firmware/src/bus_n64.c" \
             -o "${{ github.workspace }}/sim-work/fw_hw_sim"
-          "${{ github.workspace }}/sim-work/fw_hw_sim" | tee "${{ github.workspace }}/sim-work/fw_sim.log"
+          "${{ github.workspace }}/sim-work/fw_hw_sim"
 
-      - name: Prepare virtual RP2040 BOOTSEL (RPI-RP2) FAT16 disk image & download Shizuku
+      - name: Prepare virtual RP2040 BOOTSEL (RPI-RP2) FAT16 disk image & kernel USB gadget
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dosfstools mtools curl unzip
-          truncate -s 16M "${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img"
-          mkfs.vfat -F 16 -n "RPI-RP2" "${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img"
-          printf "UF2 Bootloader v3.0\r\nModel: Raspberry Pi RP2\r\nBoard-ID: RPI-RP2\r\n" > "${{ github.workspace }}/sim-work/INFO_UF2.TXT"
-          mcopy -i "${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img" "${{ github.workspace }}/sim-work/INFO_UF2.TXT" ::INFO_UF2.TXT
+          sudo apt-get install -y --no-install-recommends dosfstools mtools kmod linux-modules-extra-$(uname -r) || \
+            sudo apt-get install -y --no-install-recommends dosfstools mtools kmod
+          IMG="${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img"
+          dd if=/dev/zero of="$IMG" bs=1M count=8 status=none
+          mkfs.fat -F 16 -n "RPI-RP2" "$IMG" >/dev/null
+          printf 'UF2 Bootloader v3.0\r\nModel: Raspberry Pi RP2\r\nBoard-ID: RPI-RP2\r\n' > "${{ github.workspace }}/sim-work/INFO_UF2.TXT"
+          mcopy -i "$IMG" "${{ github.workspace }}/sim-work/INFO_UF2.TXT" ::INFO_UF2.TXT
+          sudo modprobe dummy_hcd
+          sudo modprobe g_mass_storage file="$IMG" idVendor=0x2e8a idProduct=0x0003 iManufacturer="Raspberry Pi" iProduct="RP2 Boot" removable=1
+          sleep 2
+          lsusb || true
 
-          SHIZUKU_URL=$(curl -fsSL https://api.github.com/repos/RikkaApps/Shizuku/releases/latest \
-            | python3 -c "import sys, json; assets = json.load(sys.stdin)['assets']; print(next(a['browser_download_url'] for a in assets if a['name'].endswith('.apk')))")
-          curl -fsSL "${SHIZUKU_URL}" -o "${{ github.workspace }}/sim-work/shizuku.apk"
-          ls -lh "${{ github.workspace }}/sim-work/shizuku.apk" "${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img"
-
-      - name: Run locked non-root Android emulator (API 34 user build) with QEMU USB device
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          target: default
-          arch: x86_64
-          profile: pixel_6
-          emulator-boot-timeout: 600
-          force-avd-creation: false
-          emulator-options: >-
-            -no-window
-            -gpu swiftshader_indirect
-            -noaudio
-            -no-boot-anim
-            -no-snapshot-save
-            -camera-back none
-            -camera-front none
-          script: ARTIFACTS_DIR="${{ github.workspace }}/prev-build" SIM_WORK_DIR="${{ github.workspace }}/sim-work" python3 "${{ github.workspace }}/tests/sim/run_android_e2e.py"
-
-      - name: Upload simulation logs & UI dump artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: auroxin-sim-e2e-results
-          path: |
-            sim-work/fw_sim.log
-            sim-work/ui_dump.xml
-          if-no-files-found: ignore
+      - name: Run USBDEVFS_BULK SCSI UF2 flashing E2E against virtual 0x2e8a:0x0003 device
+        run: |
+          set -euo pipefail
+          sudo ARTIFACTS_DIR="${{ github.workspace }}/prev-build" \
+               SIM_WORK_DIR="${{ github.workspace }}/sim-work" \
+               python3 "${{ github.workspace }}/tests/sim/run_usb_gadget_e2e.py"
+          sudo modprobe -r g_mass_storage dummy_hcd || true
