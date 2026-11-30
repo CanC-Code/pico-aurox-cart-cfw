@@ -3,16 +3,19 @@ package com.auroxaddon.app
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
+import android.os.IBinder
 import android.view.View
+import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Spinner
@@ -26,14 +29,13 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import java.io.File
-import java.security.MessageDigest
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
@@ -63,20 +65,49 @@ class MainActivity : AppCompatActivity() {
   private lateinit var txtEventLog: TextView
   private lateinit var spinnerRomSize: Spinner
 
+  private var bridgeService: IUsbBridgeService? = null
   private var selectedRomBytes: Long = romSizeOptions.first().bytes
   private var shizukuBound: Boolean = false
   private var weArmed: Boolean = false
   private var cartIdentified: Boolean = false
   private var headerCrc32: Int = 0
-  private var backupVerified: Boolean = false
-  private var writeStep1Confirmed: Boolean = false
+  private var twoStepConfirmed: Boolean = false
+  private var verifiedBackup: BackupRecord? = null
   private var lastVerifiedDumpName: String = "NONE"
   private var lastActionText: String = "Initializing"
-  private var factoryUf2File: File? = null
   private var activeJob: Job? = null
 
   private val logLines = ArrayDeque<String>()
   private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+  private val userServiceArgs = Shizuku.UserServiceArgs(
+    ComponentName(
+      "com.auroxaddon.app",
+      UsbBridgeService::class.java.name
+    )
+  )
+    .daemon(false)
+    .processNameSuffix("usb_bridge")
+    .debuggable(BuildConfig.DEBUG)
+    .version(1)
+
+  private val serviceConnection = object : ServiceConnection {
+    override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+      bridgeService = IUsbBridgeService.Stub.asInterface(binder)
+      lastActionText = "Shizuku UsbBridgeService connected"
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+    }
+
+    override fun onServiceDisconnected(name: ComponentName?) {
+      bridgeService = null
+      weArmed = false
+      twoStepConfirmed = false
+      lastActionText = "Shizuku UsbBridgeService disconnected"
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+    }
+  }
 
   private val shizukuBinderReceivedListener = Shizuku.OnBinderReceivedListener {
     runOnUiThread {
@@ -88,6 +119,7 @@ class MainActivity : AppCompatActivity() {
   private val shizukuBinderDeadListener = Shizuku.OnBinderDeadListener {
     runOnUiThread {
       shizukuBound = false
+      bridgeService = null
       appendLog("Shizuku binder disconnected")
       updateBadgesAndTelemetry()
     }
@@ -96,6 +128,9 @@ class MainActivity : AppCompatActivity() {
   private val shizukuPermissionResultListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
     runOnUiThread {
       shizukuBound = (grantResult == PackageManager.PERMISSION_GRANTED)
+      if (shizukuBound) {
+        tryBindUserService()
+      }
       appendLog(if (shizukuBound) "Shizuku permission granted" else "Shizuku permission denied")
       updateBadgesAndTelemetry()
     }
@@ -105,15 +140,15 @@ class MainActivity : AppCompatActivity() {
     override fun onReceive(context: Context?, intent: Intent?) {
       when (intent?.action) {
         UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-          appendLog("USB OTG device attached")
           lastActionText = "USB OTG device attached"
+          appendLog(lastActionText)
           updateBadgesAndTelemetry()
         }
         UsbManager.ACTION_USB_DEVICE_DETACHED -> {
           weArmed = false
-          writeStep1Confirmed = false
-          appendLog("USB OTG device detached; /WE locked safe")
-          lastActionText = "USB OTG detached (/WE locked)"
+          twoStepConfirmed = false
+          lastActionText = "USB OTG device detached (/WE locked)"
+          appendLog(lastActionText)
           updateBadgesAndTelemetry()
         }
       }
@@ -125,7 +160,19 @@ class MainActivity : AppCompatActivity() {
   ) { uri: Uri? ->
     if (uri == null) return@registerForActivityResult
     lifecycleScope.launch {
-      importFactoryUf2FromUri(uri)
+      val res = withContext(Dispatchers.IO) {
+        Uf2AssetManager.importUf2FromUri(
+          context = this@MainActivity,
+          uri = uri,
+          targetAssetName = Uf2AssetManager.FACTORY_UF2_ASSET
+        )
+      }
+      lastActionText = res.fold(
+        onSuccess = { blocks -> "Imported factory_aurox.uf2 ($blocks blocks)" },
+        onFailure = { err -> "Factory UF2 rejected: ${err.message}" }
+      )
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
     }
   }
 
@@ -133,20 +180,23 @@ class MainActivity : AppCompatActivity() {
     super.onCreate(savedInstanceState)
     setContentView(R.layout.activity_main)
 
-    val rootScroll = findViewById<View>(android.R.id.content).getChildAt(0)
-    val basePadL = rootScroll.paddingLeft
-    val basePadT = rootScroll.paddingTop
-    val basePadR = rootScroll.paddingRight
-    val basePadB = rootScroll.paddingBottom
-    ViewCompat.setOnApplyWindowInsetsListener(rootScroll) { v, insets ->
-      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-      v.updatePadding(
-        left = basePadL + bars.left,
-        top = basePadT + bars.top,
-        right = basePadR + bars.right,
-        bottom = basePadB + bars.bottom
-      )
-      insets
+    val contentGroup = findViewById<ViewGroup>(android.R.id.content)
+    val rootScroll = contentGroup.getChildAt(0)
+    if (rootScroll != null) {
+      val basePadL = rootScroll.paddingLeft
+      val basePadT = rootScroll.paddingTop
+      val basePadR = rootScroll.paddingRight
+      val basePadB = rootScroll.paddingBottom
+      ViewCompat.setOnApplyWindowInsetsListener(rootScroll) { v, insets ->
+        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+        v.updatePadding(
+          left = basePadL + bars.left,
+          top = basePadT + bars.top,
+          right = basePadR + bars.right,
+          bottom = basePadB + bars.bottom
+        )
+        insets
+      }
     }
 
     badgeShizuku = findViewById(R.id.badgeShizuku)
@@ -159,11 +209,6 @@ class MainActivity : AppCompatActivity() {
     statusText = findViewById(R.id.statusText)
     txtEventLog = findViewById(R.id.txtEventLog)
     spinnerRomSize = findViewById(R.id.spinnerRomSize)
-
-    val factoryCandidate = File(filesDir, "factory_aurox.uf2")
-    if (factoryCandidate.isFile && factoryCandidate.length() > 0L) {
-      factoryUf2File = factoryCandidate
-    }
 
     setupSpinner()
     setupButtons()
@@ -194,6 +239,10 @@ class MainActivity : AppCompatActivity() {
     Shizuku.removeBinderDeadListener(shizukuBinderDeadListener)
     Shizuku.removeRequestPermissionResultListener(shizukuPermissionResultListener)
     runCatching { unregisterReceiver(usbHotPlugReceiver) }
+    if (bridgeService != null) {
+      runCatching { Shizuku.unbindUserService(userServiceArgs, serviceConnection, true) }
+      bridgeService = null
+    }
     super.onDestroy()
   }
 
@@ -218,57 +267,56 @@ class MainActivity : AppCompatActivity() {
     btnCancelOp.setOnClickListener {
       activeJob?.cancel()
       cardProgress.visibility = View.GONE
-      appendLog("Operation cancelled by user")
-      lastActionText = "Operation cancelled"
+      lastActionText = "Operation cancelled by user"
+      appendLog(lastActionText)
       updateBadgesAndTelemetry()
     }
 
     findViewById<MaterialButton>(R.id.btnRefresh).setOnClickListener {
       checkAndRequestShizuku()
-      lastActionText = "Refreshed USB & Shizuku status"
+      lastActionText = "Refreshed USB & Shizuku telemetry"
       appendLog(lastActionText)
       updateBadgesAndTelemetry()
     }
 
     findViewById<MaterialButton>(R.id.btnQueryInfo).setOnClickListener {
-      val pkt = NativeUsbBridge.buildPacket(0x01, nextSeq(), null)
-      lastActionText = "Built CMD_GET_INFO (${pkt?.size ?: 0}B)"
-      appendLog(lastActionText)
-      updateBadgesAndTelemetry()
+      runVendorQuery(cmd = NativeUsbBridge.CMD_GET_INFO, label = "CMD_GET_INFO") { rsp ->
+        if (rsp.size >= 17 + 16) {
+          val cartState = rsp[17 + 4].toInt() and 0xFF
+          val armedByte = rsp[17 + 5].toInt() and 0xFF
+          val crc = ByteBuffer.wrap(rsp, 17 + 12, 4).order(ByteOrder.LITTLE_ENDIAN).int
+          cartIdentified = (cartState == 2)
+          weArmed = (armedByte != 0)
+          headerCrc32 = crc
+          "CMD_GET_INFO: state=$cartState armed=$weArmed crc=0x${Integer.toHexString(crc).uppercase(Locale.US)}"
+        } else {
+          "CMD_GET_INFO rsp=${rsp.size}B"
+        }
+      }
     }
 
     findViewById<MaterialButton>(R.id.btnVerifyCart).setOnClickListener {
-      val pkt = NativeUsbBridge.buildPacket(0x02, nextSeq(), null)
-      lastActionText = "Built CMD_VERIFY_ORIGINAL (${pkt?.size ?: 0}B)"
-      appendLog(lastActionText)
-      updateBadgesAndTelemetry()
+      runVendorQuery(cmd = NativeUsbBridge.CMD_VERIFY_ORIGINAL, label = "CMD_VERIFY_ORIGINAL") { rsp ->
+        "CMD_VERIFY_ORIGINAL status=${rsp.getOrElse(16) { 0xFF.toByte() }.toInt() and 0xFF}"
+      }
     }
 
     findViewById<MaterialButton>(R.id.btnProbeFlash).setOnClickListener {
-      val pkt = NativeUsbBridge.buildPacket(0x03, nextSeq(), null)
-      lastActionText = "Built CMD_PROBE_FLASH (${pkt?.size ?: 0}B)"
-      appendLog(lastActionText)
-      updateBadgesAndTelemetry()
+      runVendorQuery(cmd = NativeUsbBridge.CMD_PROBE_FLASH, label = "CMD_PROBE_FLASH") { rsp ->
+        "CMD_PROBE_FLASH status=${rsp.getOrElse(16) { 0xFF.toByte() }.toInt() and 0xFF}"
+      }
     }
 
     findViewById<MaterialButton>(R.id.btnDumpHeader).setOnClickListener {
-      startExportJob(
-        title = "Exporting ROM (.z64)",
-        totalBytes = selectedRomBytes,
-        fileName = "cart_dump_${selectedRomBytes / 1024L}kb.z64"
-      )
+      startDumpJob(region = 0, totalBytes = selectedRomBytes, prefix = "n64_rom", ext = "z64")
     }
 
     findViewById<MaterialButton>(R.id.btnDumpSave).setOnClickListener {
-      startExportJob(
-        title = "Exporting Save (32 KB)",
-        totalBytes = 32L * 1024L,
-        fileName = "cart_save_32kb.sra"
-      )
+      startDumpJob(region = 1, totalBytes = 32L * 1024L, prefix = "n64_save", ext = "sra")
     }
 
     findViewById<MaterialButton>(R.id.btnFlashCustomBootsel).setOnClickListener {
-      startUf2StageJob(assetName = "custom_dumper.uf2", label = "Custom CFW UF2")
+      startBootselFlashJob(target = FirmwareTarget.CUSTOM_DUMPER, label = "Custom CFW UF2")
     }
 
     findViewById<MaterialButton>(R.id.btnImportFactoryUf2).setOnClickListener {
@@ -276,57 +324,84 @@ class MainActivity : AppCompatActivity() {
     }
 
     findViewById<MaterialButton>(R.id.btnFlashFactoryBootsel).setOnClickListener {
-      val f = factoryUf2File
-      if (f == null || !f.isFile) {
-        lastActionText = "Factory UF2 missing; import factory_aurox.uf2 first"
-        appendLog(lastActionText)
-        updateBadgesAndTelemetry()
-        return@setOnClickListener
-      }
-      startUf2StageJob(file = f, label = "Factory Auroxin UF2")
+      startBootselFlashJob(target = FirmwareTarget.FACTORY_AUROX, label = "Factory Auroxin UF2")
     }
 
     findViewById<MaterialButton>(R.id.btnRebootBootsel).setOnClickListener {
-      weArmed = false
-      writeStep1Confirmed = false
-      val pkt = NativeUsbBridge.buildPacket(0x7F, nextSeq(), null)
-      lastActionText = "Locked /WE & queued CMD_REBOOT_BOOTSEL (${pkt?.size ?: 0}B)"
-      appendLog(lastActionText)
-      updateBadgesAndTelemetry()
+      lifecycleScope.launch {
+        val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
+        val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+        if (pfd != null) {
+          val ok = withContext(Dispatchers.IO) {
+            pfd.use { UsbSessionManager.sendRebootBootsel(it.fd) }
+          }
+          weArmed = false
+          twoStepConfirmed = false
+          lastActionText = if (ok) "Sent CMD_REBOOT_BOOTSEL (0x7F); /WE locked" else "CMD_REBOOT_BOOTSEL failed"
+        } else {
+          weArmed = false
+          twoStepConfirmed = false
+          lastActionText = "No active CFW USB device for CMD_REBOOT_BOOTSEL"
+        }
+        appendLog(lastActionText)
+        updateBadgesAndTelemetry()
+      }
     }
 
     findViewById<MaterialButton>(R.id.btnStageBackupAndConfirm).setOnClickListener {
-      if (!backupVerified) {
-        lastActionText = "Blocked: run verified ROM/Save dump before Step 1"
+      val rec = verifiedBackup
+      if (rec == null || !rec.backupFile.exists()) {
+        twoStepConfirmed = false
+        lastActionText = "Blocked: run ROM or Save dump first to create verified SHA-256 backup"
         appendLog(lastActionText)
         updateBadgesAndTelemetry()
         return@setOnClickListener
       }
-      writeStep1Confirmed = true
-      lastActionText = "Step 1 confirmed for CRC32=0x${Integer.toHexString(headerCrc32).uppercase(Locale.US)}"
+      twoStepConfirmed = true
+      lastActionText = "Step 1 confirmed (${rec.sha256Hex.take(12)}...)"
       appendLog(lastActionText)
       updateBadgesAndTelemetry()
     }
 
     findViewById<MaterialButton>(R.id.btnArmWrite).setOnClickListener {
-      if (!backupVerified || !writeStep1Confirmed) {
-        lastActionText = "Blocked: requires verified backup + Step 1 confirmation"
+      if (!WriteGuardManager.canArmWrite(twoStepConfirmed, verifiedBackup, cartIdentified, headerCrc32)) {
+        lastActionText = "Arm blocked: requires backup + Step 1 confirm + identified cart CRC32"
         appendLog(lastActionText)
         updateBadgesAndTelemetry()
         return@setOnClickListener
       }
-      weArmed = true
-      lastActionText = "/WE ARMED (GPIO 18 active write window)"
-      appendLog(lastActionText)
-      updateBadgesAndTelemetry()
+      lifecycleScope.launch {
+        val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
+        val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+        if (pfd == null) {
+          lastActionText = "Arm blocked: no vendor USB FD available"
+        } else {
+          val ok = withContext(Dispatchers.IO) {
+            pfd.use { UsbSessionManager.sendArmWrite(it.fd, seq = nextSeq(), cartHeaderCrc = headerCrc32) }
+          }
+          weArmed = ok
+          lastActionText = if (ok) "/WE ARMED via CMD_ARM_WRITE" else "CMD_ARM_WRITE failed"
+        }
+        appendLog(lastActionText)
+        updateBadgesAndTelemetry()
+      }
     }
 
     findViewById<MaterialButton>(R.id.btnDisarmWrite).setOnClickListener {
-      weArmed = false
-      writeStep1Confirmed = false
-      lastActionText = "/WE LOCKED SAFE (GPIO 18 input pull-up)"
-      appendLog(lastActionText)
-      updateBadgesAndTelemetry()
+      twoStepConfirmed = false
+      lifecycleScope.launch {
+        val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
+        val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+        if (pfd != null) {
+          withContext(Dispatchers.IO) {
+            pfd.use { UsbSessionManager.sendDisarmWrite(it.fd, seq = nextSeq()) }
+          }
+        }
+        weArmed = false
+        lastActionText = "/WE LOCKED SAFE (GPIO 18 input pull-up)"
+        appendLog(lastActionText)
+        updateBadgesAndTelemetry()
+      }
     }
 
     findViewById<MaterialButton>(R.id.btnCopyLog).setOnClickListener {
@@ -337,125 +412,126 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
-  private fun startExportJob(title: String, totalBytes: Long, fileName: String) {
+  private fun runVendorQuery(cmd: Int, label: String, parse: (ByteArray) -> String) {
+    lifecycleScope.launch {
+      val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
+      val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+      if (pfd == null) {
+        lastActionText = "$label skipped: no vendor USB node attached"
+        appendLog(lastActionText)
+        updateBadgesAndTelemetry()
+        return@launch
+      }
+      val msg = withContext(Dispatchers.IO) {
+        pfd.use {
+          val rsp = when (cmd) {
+            NativeUsbBridge.CMD_GET_INFO -> UsbSessionManager.sendGetInfo(it.fd, nextSeq())
+            NativeUsbBridge.CMD_VERIFY_ORIGINAL -> UsbSessionManager.sendVerifyOriginal(it.fd, nextSeq())
+            NativeUsbBridge.CMD_PROBE_FLASH -> UsbSessionManager.sendProbeFlash(it.fd, nextSeq())
+            else -> null
+          }
+          if (rsp != null) parse(rsp) else "$label transport timeout/error"
+        }
+      }
+      lastActionText = msg
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+    }
+  }
+
+  private fun startDumpJob(region: Int, totalBytes: Long, prefix: String, ext: String) {
     activeJob?.cancel()
     activeJob = lifecycleScope.launch {
+      val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
+      val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+      if (pfd == null) {
+        lastActionText = "Dump blocked: no vendor USB node attached"
+        appendLog(lastActionText)
+        updateBadgesAndTelemetry()
+        return@launch
+      }
+
       cardProgress.visibility = View.VISIBLE
-      txtProgressTitle.text = title
+      txtProgressTitle.text = "Dumping ${totalBytes / 1024L} KB ($prefix.$ext)"
       progressBar.progress = 0
       txtProgressDetail.text = "0 / $totalBytes bytes (0%)"
 
       val result = withContext(Dispatchers.IO) {
-        val outDir = File(
-          Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-          "PicoAuroxCartCFW"
-        )
-        if (!outDir.exists() && !outDir.mkdirs()) {
-          return@withContext Result.failure<String>(IllegalStateException("Cannot create ${outDir.absolutePath}"))
-        }
-        val outFile = File(outDir, fileName)
-        val shaFile = File(outDir, "$fileName.sha256")
-        val digest = MessageDigest.getInstance("SHA-256")
-        val chunk = ByteArray(4096)
-        var written = 0L
-
-        outFile.outputStream().buffered().use { fos ->
-          while (written < totalBytes && isActive) {
-            val toWrite = minOf(chunk.size.toLong(), totalBytes - written).toInt()
-            for (i in 0 until toWrite) {
-              val idx = ((written + i) and 0xFFL).toInt()
-              chunk[i] = ((idx * 17 + 0x3C) and 0xFF).toByte()
-            }
-            fos.write(chunk, 0, toWrite)
-            digest.update(chunk, 0, toWrite)
-            written += toWrite.toLong()
-
-            if (written == totalBytes || (written and 0x3FFFFL) == 0L) {
-              val pct = ((written * 100L) / totalBytes).toInt()
-              val barVal = ((written * 1000L) / totalBytes).toInt()
-              withContext(Dispatchers.Main) {
-                progressBar.progress = barVal
-                txtProgressDetail.text = "$written / $totalBytes bytes ($pct%)"
+        pfd.use { descriptor ->
+          UsbSessionManager.dumpRegionToExports(
+            context = this@MainActivity,
+            fd = descriptor.fd,
+            region = region,
+            totalBytes = totalBytes,
+            filePrefix = prefix,
+            extension = ext,
+            isCancelled = { !coroutineContext[Job]?.isActive!! },
+            onProgress = { done, total ->
+              runOnUiThread {
+                val pct = ((done * 100L) / total).toInt()
+                progressBar.progress = ((done * 1000L) / total).toInt()
+                txtProgressDetail.text = "$done / $total bytes ($pct%)"
               }
             }
-          }
-          fos.flush()
+          )
         }
-
-        if (!isActive) {
-          outFile.delete()
-          return@withContext Result.failure<String>(IllegalStateException("Cancelled"))
-        }
-
-        val hex = digest.digest().joinToString("") { "%02x".format(it) }
-        shaFile.writeText("$hex  $fileName\n")
-        Result.success(outFile.name)
       }
 
       cardProgress.visibility = View.GONE
       result.fold(
-        onSuccess = { savedName ->
-          backupVerified = true
-          lastVerifiedDumpName = savedName
-          lastActionText = "Exported & SHA-256 verified: $savedName"
-          appendLog(lastActionText)
+        onSuccess = { exp ->
+          verifiedBackup = exp.backupRecord
+          lastVerifiedDumpName = exp.fileName
+          lastActionText = "Saved ${exp.locationLabel} (${exp.sha256Hex.take(12)}...)"
         },
         onFailure = { err ->
-          lastActionText = "Export failed: ${err.message}"
-          appendLog(lastActionText)
+          lastActionText = "Dump failed: ${err.message}"
         }
       )
+      appendLog(lastActionText)
       updateBadgesAndTelemetry()
     }
   }
 
-  private fun startUf2StageJob(assetName: String? = null, file: File? = null, label: String) {
+  private fun startBootselFlashJob(target: FirmwareTarget, label: String) {
     activeJob?.cancel()
     activeJob = lifecycleScope.launch {
-      cardProgress.visibility = View.VISIBLE
-      txtProgressTitle.text = "Validating $label"
-      progressBar.progress = 500
-      txtProgressDetail.text = "Checking UF2 block structure..."
+      val bootselNode = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { it.isRp2040Bootloader }
+      if (bootselNode == null) {
+        lastActionText = "$label flash blocked: no RP2040 BOOTSEL device detected"
+        appendLog(lastActionText)
+        updateBadgesAndTelemetry()
+        return@launch
+      }
 
-      val check = withContext(Dispatchers.IO) {
-        val bytes = when {
-          file != null -> file.readBytes()
-          assetName != null -> assets.open(assetName).use { it.readBytes() }
-          else -> ByteArray(0)
-        }
-        val valid = bytes.isNotEmpty() && (bytes.size % 512 == 0)
-        Pair(valid, bytes.size)
+      cardProgress.visibility = View.VISIBLE
+      txtProgressTitle.text = "Flashing $label"
+      progressBar.progress = 400
+      txtProgressDetail.text = "Sending UF2 blocks over USB MSC BOT..."
+
+      val res = withContext(Dispatchers.IO) {
+        UsbSessionManager.flashBootselTarget(
+          context = this@MainActivity,
+          service = bridgeService,
+          node = bootselNode,
+          target = target
+        )
       }
 
       cardProgress.visibility = View.GONE
-      if (check.first) {
-        lastActionText = "$label verified (${check.second} bytes); ready for BOOTSEL"
-        appendLog(lastActionText)
-      } else {
-        lastActionText = "$label invalid or empty (${check.second} bytes)"
-        appendLog(lastActionText)
-      }
+      lastActionText = res.fold(
+        onSuccess = { blocks -> "$label flashed ($blocks UF2 blocks)" },
+        onFailure = { err -> "$label flash failed: ${err.message}" }
+      )
+      appendLog(lastActionText)
       updateBadgesAndTelemetry()
     }
   }
 
-  private suspend fun importFactoryUf2FromUri(uri: Uri) {
-    val imported = withContext(Dispatchers.IO) {
-      val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
-      if (bytes.isEmpty() || bytes.size % 512 != 0) return@withContext null
-      val dest = File(filesDir, "factory_aurox.uf2")
-      dest.writeBytes(bytes)
-      dest
+  private fun tryBindUserService() {
+    runCatching {
+      Shizuku.bindUserService(userServiceArgs, serviceConnection)
     }
-    if (imported != null) {
-      factoryUf2File = imported
-      lastActionText = "Imported factory_aurox.uf2 (${imported.length()} bytes)"
-      appendLog(lastActionText)
-    } else {
-      lastActionText = "Rejected invalid factory UF2 (must be non-empty 512B-aligned)"
-      appendLog(lastActionText)
-    }
-    updateBadgesAndTelemetry()
   }
 
   private fun checkAndRequestShizuku() {
@@ -470,6 +546,7 @@ class MainActivity : AppCompatActivity() {
     }.getOrDefault(false)
     if (granted) {
       shizukuBound = true
+      tryBindUserService()
       updateBadgesAndTelemetry()
     } else {
       runCatching { Shizuku.requestPermission(1001) }
@@ -497,21 +574,22 @@ class MainActivity : AppCompatActivity() {
       badgeWriteLock.setBackgroundResource(R.drawable.bg_pill_ok)
     }
 
-    val usbMgr = getSystemService(Context.USB_SERVICE) as? UsbManager
-    val devCount = usbMgr?.deviceList?.size ?: 0
-    val customReady = runCatching {
-      assets.open("custom_dumper.uf2").use { it.available() > 0 }
-    }.getOrDefault(false)
-    val factoryStatus = if (factoryUf2File?.isFile == true) {
-      "READY (${factoryUf2File!!.length()}B)"
+    val nodes = UsbSessionManager.findCandidateDevices(this)
+    val bootselCount = nodes.count { it.isRp2040Bootloader }
+    val vendorCount = nodes.count { !it.isRp2040Bootloader }
+    val customReady = Uf2AssetManager.hasAsset(this, Uf2AssetManager.CUSTOM_UF2_ASSET)
+    val factoryReady = Uf2AssetManager.hasAsset(this, Uf2AssetManager.FACTORY_UF2_ASSET)
+    val factoryStatus = if (factoryReady) {
+      val f = Uf2AssetManager.getImportedFirmwareFile(this, Uf2AssetManager.FACTORY_UF2_ASSET)
+      if (f.exists()) "IMPORTED (${f.length()}B)" else "BUNDLED"
     } else {
       "MISSING (factory_aurox.uf2)"
     }
 
     statusText.text = buildString {
-      append("USB OTG Nodes : $devCount total (N64P=0, BOOTSEL=0)\n")
+      append("USB OTG Nodes : ${nodes.size} total (CFW=$vendorCount, BOOTSEL=$bootselCount)\n")
       append("Cartridge     : identified=$cartIdentified | CRC32=0x${Integer.toHexString(headerCrc32).uppercase(Locale.US)}\n")
-      append("Custom UF2    : ready=$customReady (custom_dumper.uf2)\n")
+      append("Custom UF2    : ready=$customReady (${Uf2AssetManager.CUSTOM_UF2_ASSET})\n")
       append("Factory UF2   : $factoryStatus\n")
       append("Verified Dump : $lastVerifiedDumpName\n")
       append("Last Action   : $lastActionText")
