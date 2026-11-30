@@ -10,7 +10,7 @@ permissions:
 jobs:
   simulate-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -84,26 +84,12 @@ jobs:
             -o "${{ github.workspace }}/sim-work/fw_hw_sim"
           "${{ github.workspace }}/sim-work/fw_hw_sim"
 
-      - name: Prepare virtual RP2040 BOOTSEL (RPI-RP2) FAT16 disk image & kernel USB gadget
+      - name: Compile & run C++ BOT SCSI UF2 flasher & N64P framing E2E harness
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dosfstools mtools kmod linux-modules-extra-$(uname -r) || \
-            sudo apt-get install -y --no-install-recommends dosfstools mtools kmod
-          IMG="${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img"
-          dd if=/dev/zero of="$IMG" bs=1M count=8 status=none
-          mkfs.fat -F 16 -n "RPI-RP2" "$IMG" >/dev/null
-          printf 'UF2 Bootloader v3.0\r\nModel: Raspberry Pi RP2\r\nBoard-ID: RPI-RP2\r\n' > "${{ github.workspace }}/sim-work/INFO_UF2.TXT"
-          mcopy -i "$IMG" "${{ github.workspace }}/sim-work/INFO_UF2.TXT" ::INFO_UF2.TXT
-          sudo modprobe dummy_hcd
-          sudo modprobe g_mass_storage file="$IMG" idVendor=0x2e8a idProduct=0x0003 iManufacturer="Raspberry Pi" iProduct="RP2 Boot" removable=1
-          sleep 2
-          lsusb || true
-
-      - name: Run USBDEVFS_BULK SCSI UF2 flashing E2E against virtual 0x2e8a:0x0003 device
-        run: |
-          set -euo pipefail
-          sudo ARTIFACTS_DIR="${{ github.workspace }}/prev-build" \
-               SIM_WORK_DIR="${{ github.workspace }}/sim-work" \
-               python3 "${{ github.workspace }}/tests/sim/run_usb_gadget_e2e.py"
-          sudo modprobe -r g_mass_storage dummy_hcd || true
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror \
+            -I"${{ github.workspace }}/shared/include" \
+            "${{ github.workspace }}/tests/sim/jni_e2e_harness.cpp" \
+            -o "${{ github.workspace }}/sim-work/jni_e2e_harness"
+          "${{ github.workspace }}/sim-work/jni_e2e_harness" \
+            "${{ github.workspace }}/prev-build/custom_dumper.uf2"
