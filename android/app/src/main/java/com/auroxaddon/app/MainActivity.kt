@@ -187,8 +187,9 @@ class MainActivity : AppCompatActivity() {
         val shaPrefix = WriteGuardManager.sha256Hex(loaded.second).take(10)
         val hdrInfo = describeRomHeader(loaded.second)
         val meta = extractBigEndianTitleAndCode(loaded.second)
+        val region = decodeN64Region(loaded.second)
         val cic = detectCicFromBootcode(loaded.second)
-        val metaParts = listOfNotNull(meta, cic).joinToString(" | ")
+        val metaParts = listOfNotNull(meta, region, cic).joinToString(" | ")
         val metaSuffix = if (metaParts.isNotEmpty()) " | $metaParts" else ""
         txtSelectedRom.text = "ROM Image : ${loaded.first} (${loaded.second.size}B, $hdrInfo, $shaPrefix)$metaSuffix"
         lastActionText = "Loaded ROM ${loaded.first} [$hdrInfo]$metaSuffix"
@@ -552,6 +553,24 @@ class MainActivity : AppCompatActivity() {
       else -> "CIC-0x${java.lang.Long.toHexString(digest).uppercase(Locale.US)}"
     }
     return name
+  }
+
+  private fun decodeN64Region(bytes: ByteArray): String? {
+    val hdr = toBigEndianPrefix(bytes, 0x40) ?: return null
+    val ch = (hdr[0x3E].toInt() and 0xFF).toChar()
+    return when (ch) {
+      'E' -> "NTSC-U"
+      'J' -> "NTSC-J"
+      'P' -> "PAL"
+      'A' -> "ALL-NTSC"
+      'D' -> "GERMANY"
+      'F' -> "FRANCE"
+      'I' -> "ITALY"
+      'S' -> "SPAIN"
+      'U' -> "AUSTRALIA"
+      'Y' -> "iQue/CN"
+      else -> "REG-$ch"
+    }
   }
 
   private fun extractBigEndianTitleAndCode(bytes: ByteArray): String? {
