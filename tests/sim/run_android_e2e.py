@@ -139,9 +139,28 @@ def main():
 
     # 4. Attach simulated RP2040 BOOTSEL device (0x2E8A:0x0003) via USB/IP
     attach_usbip("1-1")
-    lsusb_out = run(["lsusb"]).stdout
-    print(f"[host-usb]\n{lsusb_out}", flush=True)
-    assert "2e8a:0003" in lsusb_out.lower(), "Virtual RP2040 BOOTSEL (2e8a:0003) did not attach"
+    found_bootsel = False
+    for _ in range(20):
+        sysfs_devs = []
+        for d in Path("/sys/bus/usb/devices").iterdir():
+            vid_f = d / "idVendor"
+            pid_f = d / "idProduct"
+            if vid_f.exists() and pid_f.exists():
+                vp = f"{vid_f.read_text().strip()}:{pid_f.read_text().strip()}".lower()
+                sysfs_devs.append(f"{d.name}={vp}")
+                if vp == "2e8a:0003":
+                    found_bootsel = True
+        if found_bootsel:
+            print(f"[sysfs-usb] {sysfs_devs}", flush=True)
+            break
+        time.sleep(0.5)
+    if not found_bootsel:
+        print(run(["sudo", "usbip", "port"], check=False).stdout, flush=True)
+        print(run(["dmesg"], check=False).stdout[-3000:], flush=True)
+        sim_log = work_dir / "sim.log"
+        if sim_log.exists():
+            print(sim_log.read_text(), flush=True)
+    assert found_bootsel, "Virtual RP2040 BOOTSEL (2e8a:0003) did not attach"
 
     # Forward host USB device into Android QEMU emulator via console / adb usb passthrough
     # Note: When running QEMU with -device usb-host,vendorid=0x2e8a,productid=0x0003 and

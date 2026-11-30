@@ -157,7 +157,7 @@ class AuroxVirtualDevice:
             }
         return dev_desc, full_cfg, strings
 
-    def handle_control(self, setup: bytes, out_data: bytes) -> bytes:
+    def handle_control(self, setup: bytes, out_data: bytes):
         bmRequestType, bRequest, wValue, wIndex, wLength = struct.unpack("<BBHHH", setup)
         dev_desc, full_cfg, strings = self.build_descriptors()
         # Standard GET_DESCRIPTOR
@@ -165,17 +165,21 @@ class AuroxVirtualDevice:
             desc_type = (wValue >> 8) & 0xFF
             desc_idx = wValue & 0xFF
             if desc_type == 1:
-                return dev_desc[:wLength]
+                return 0, dev_desc[:wLength]
             if desc_type == 2:
-                return full_cfg[:wLength]
+                return 0, full_cfg[:wLength]
             if desc_type == 3:
                 if desc_idx == 0:
-                    return strings[0][:wLength]
-                raw = strings.get(desc_idx, b"")
+                    return 0, strings[0][:wLength]
+                if desc_idx not in strings:
+                    return -32, b""
+                raw = strings[desc_idx]
                 pkt = bytes([len(raw) + 2, 3]) + raw
-                return pkt[:wLength]
-        # SET_CONFIGURATION / SET_INTERFACE
-        return b""
+                return 0, pkt[:wLength]
+            # Stall unsupported descriptors (e.g. Device Qualifier 0x06, BOS 0x0F) with -EPIPE (-32)
+            return -32, b""
+        # SET_ADDRESS (0x05), SET_CONFIGURATION (0x09), SET_INTERFACE (0x0B), CLEAR_FEATURE (0x01)
+        return 0, b""
 
     def handle_bootsel_bulk_out(self, data: bytes):
         # 31-byte USB MSC CBW ("USBC" = 0x43425355)
@@ -370,9 +374,10 @@ def handle_client(conn: socket.socket, dev: AuroxVirtualDevice):
                     out_payload = recv_exact(conn, tx_len)
 
                 in_payload = b""
+                urb_status = 0
                 with dev.lock:
                     if ep == 0:
-                        in_payload = dev.handle_control(setup, out_payload)
+                        urb_status, in_payload = dev.handle_control(setup, out_payload)
                     elif dev.mode == "bootsel":
                         if direction == 0:
                             dev.handle_bootsel_bulk_out(out_payload)
@@ -388,7 +393,7 @@ def handle_client(conn: socket.socket, dev: AuroxVirtualDevice):
                 ret_hdr = struct.pack(
                     ">IIIIIiIII8x",
                     USBIP_RET_SUBMIT, seqnum, 0, 0, 0,
-                    0, actual_len, 0, 0
+                    urb_status, actual_len, 0, 0
                 )
                 conn.sendall(ret_hdr + (in_payload if direction == 1 else b""))
     except (EOFError, ConnectionResetError, BrokenPipeError):
