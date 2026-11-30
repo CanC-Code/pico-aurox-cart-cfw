@@ -310,7 +310,6 @@ int main(void) {
 
   n64p_erase_block_req_t ereq = {0u, {0u, 0u, 0u}, 0x200u, 8u};
   rlen = exchange_frame(&st, 5610u, CMD_ERASE_BLOCK, 13u, &ereq, sizeof(ereq), rsp, sizeof(rsp));
-  fprintf(stderr, "[dbg] CMD_ERASE_BLOCK status=0x%02x rlen=%zu\n", rsp[sizeof(n64p_pkt_hdr_t)], rlen);
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
 
   uint8_t wbuf[sizeof(n64p_write_buf_hdr_t) + 6u];

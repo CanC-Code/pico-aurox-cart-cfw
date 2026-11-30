@@ -198,18 +198,54 @@ static void handle_packet(proto_state_t *state, uint32_t now_ms,
       send_response(hdr->cmd, hdr->seq, st, data_buf, got_len);
       break;
     }
-    case CMD_ERASE_BLOCK:
-    case CMD_WRITE_BUF: {
-      if (state->cart_state != CART_STATE_IDENTIFIED) {
-        disarm_write_internal(state);
-        send_response(hdr->cmd, hdr->seq, STATUS_ERR_NO_CART, NULL, 0u);
-      } else if (state->we_armed != WRITE_LOCK_ARMED) {
-        send_response(hdr->cmd, hdr->seq, STATUS_ERR_LOCKED, NULL, 0u);
-      } else {
-        send_response(hdr->cmd, hdr->seq, STATUS_ERR_BAD_REQ, NULL, 0u);
+      case CMD_ERASE_BLOCK: {
+        if (state->cart_state != CART_STATE_IDENTIFIED) {
+          disarm_write_internal(state);
+          send_response(hdr->cmd, hdr->seq, STATUS_ERR_NO_CART, NULL, 0u);
+          break;
+        }
+        if (state->we_armed != WRITE_LOCK_ARMED) {
+          send_response(hdr->cmd, hdr->seq, STATUS_ERR_LOCKED, NULL, 0u);
+          break;
+        }
+        if (hdr->payload_len != sizeof(n64p_erase_block_req_t)) {
+          send_response(hdr->cmd, hdr->seq, STATUS_ERR_BAD_REQ, NULL, 0u);
+          break;
+        }
+        n64p_erase_block_req_t ereq;
+        memcpy(&ereq, payload, sizeof(ereq));
+        uint8_t st = bus_n64_erase_block(true, ereq.region, ereq.block_offset, ereq.block_size);
+        send_response(hdr->cmd, hdr->seq, st, NULL, 0u);
+        break;
       }
-      break;
-    }
+
+      case CMD_WRITE_BUF: {
+        if (state->cart_state != CART_STATE_IDENTIFIED) {
+          disarm_write_internal(state);
+          send_response(hdr->cmd, hdr->seq, STATUS_ERR_NO_CART, NULL, 0u);
+          break;
+        }
+        if (state->we_armed != WRITE_LOCK_ARMED) {
+          send_response(hdr->cmd, hdr->seq, STATUS_ERR_LOCKED, NULL, 0u);
+          break;
+        }
+        if (hdr->payload_len <= sizeof(n64p_write_buf_hdr_t)) {
+          send_response(hdr->cmd, hdr->seq, STATUS_ERR_BAD_REQ, NULL, 0u);
+          break;
+        }
+        n64p_write_buf_hdr_t wreq;
+        memcpy(&wreq, payload, sizeof(wreq));
+        size_t data_len = (size_t)hdr->payload_len - sizeof(n64p_write_buf_hdr_t);
+        if (wreq.length != (uint32_t)data_len || data_len > N64P_WRITE_BUF_MAX_BYTES) {
+          send_response(hdr->cmd, hdr->seq, STATUS_ERR_BAD_REQ, NULL, 0u);
+          break;
+        }
+        uint8_t st = bus_n64_write_buf(true, wreq.region, wreq.offset,
+                                       payload + sizeof(n64p_write_buf_hdr_t),
+                                       (uint16_t)data_len);
+        send_response(hdr->cmd, hdr->seq, st, NULL, 0u);
+        break;
+      }
 
     default: {
       send_response(hdr->cmd, hdr->seq, STATUS_ERR_BAD_REQ, NULL, 0u);
