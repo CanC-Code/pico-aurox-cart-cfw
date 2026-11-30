@@ -267,5 +267,27 @@ int main(void) {
   assert(s_bootsel_triggered == true);
   assert(s_bootsel_usb_mask == 0u && s_bootsel_iface_mask == 0u);
   printf("[fw-sim] 5/5 CMD_REBOOT_BOOTSEL (0x7F) ROM bootloader entry verified.\n");
+
+  /* 6. Negative/fault checks: bad arm magic, wrong cart CRC, and unarmed CMD_WRITE_BUF */
+  st.cart_state = CART_STATE_IDENTIFIED;
+  st.cart_header_crc32 = 0x11223344u;
+  uint8_t wbuf_payload[20] = {0};
+  rlen = exchange_frame(&st, 5500u, CMD_WRITE_BUF, 9u, wbuf_payload, sizeof(wbuf_payload), rsp, sizeof(rsp));
+  assert(rlen >= sizeof(n64p_pkt_hdr_t) + 1u);
+  assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_ERR_LOCKED);
+  assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
+
+  n64p_arm_write_req_t bad_magic = {0xDEADBEEFu, 0x11223344u, 5000u};
+  rlen = exchange_frame(&st, 5510u, CMD_ARM_WRITE, 10u, &bad_magic, sizeof(bad_magic), rsp, sizeof(rsp));
+  assert(rlen >= sizeof(n64p_pkt_hdr_t) + 1u);
+  assert(rsp[sizeof(n64p_pkt_hdr_t)] != STATUS_OK);
+  assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
+
+  n64p_arm_write_req_t bad_crc = {N64P_ARM_MAGIC, 0x99998888u, 5000u};
+  rlen = exchange_frame(&st, 5520u, CMD_ARM_WRITE, 11u, &bad_crc, sizeof(bad_crc), rsp, sizeof(rsp));
+  assert(rlen >= sizeof(n64p_pkt_hdr_t) + 1u);
+  assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_ERR_CRC_MISM);
+  assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
+  printf("[fw-sim] 6/6 Negative fault tests (unarmed WRITE_BUF, bad magic, CRC mismatch) verified.\n");
   return 0;
 }
