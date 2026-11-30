@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="Theme.PicoAuroxCartCfw" parent="Theme.Material3.Dark.NoActionBar">
+    <item name="android:windowBackground">@color/bg_canvas</item>
+    <item name="colorSurface">@color/bg_card</item>
+    <item name="colorOnSurface">@color/text_primary</item>
+    <item name="colorPrimary">@color/accent_primary</item>
+    <item name="colorSecondary">@color/accent_secondary</item>
+  </style>
+</resources>

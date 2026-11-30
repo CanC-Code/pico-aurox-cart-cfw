@@ -1,14 +1,22 @@
 package com.auroxaddon.app
 
+import android.content.ContentValues
 import android.content.Context
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.os.Build
+import android.os.Environment
 import android.os.ParcelFileDescriptor
-import java.io.ByteArrayOutputStream
+import android.provider.MediaStore
 import java.io.File
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class DiscoveredUsbNode(
   val deviceName: String,
@@ -25,6 +33,14 @@ enum class FirmwareTarget {
   CUSTOM_DUMPER,
   FACTORY_AUROX
 }
+
+data class DumpExportResult(
+  val fileName: String,
+  val bytesWritten: Long,
+  val sha256Hex: String,
+  val locationLabel: String,
+  val backupRecord: BackupRecord?
+)
 
 object UsbSessionManager {
   const val VID_RASPBERRY_PI: Int = 0x2E8A
@@ -92,8 +108,12 @@ object UsbSessionManager {
       return Result.failure(IllegalStateException("Selected USB device is not in RP2040 BOOTSEL mode"))
     }
     val staged = stageFirmwareAsset(context, target)
-      ?: return Result.failure(IllegalStateException("Firmware asset not bundled in APK"))
+      ?: return Result.failure(IllegalStateException("Firmware asset not bundled or imported"))
     val uf2Bytes = staged.readBytes()
+    val valid = Uf2AssetManager.validateRp2040Uf2(uf2Bytes)
+    if (valid.isFailure) {
+      return valid
+    }
     val pfd = openDeviceFd(service, node)
       ?: return Result.failure(IllegalStateException("Could not open BOOTSEL USB FD via Shizuku"))
     return pfd.use {
@@ -183,34 +203,134 @@ object UsbSessionManager {
     )
   }
 
-  fun readContiguousRange(
+  fun dumpRegionToExports(
+    context: Context,
     fd: Int,
     region: Int,
-    startOffset: Int,
-    totalBytes: Int,
-    startSeq: Int = 100
-  ): ByteArray? {
-    val out = ByteArrayOutputStream(totalBytes)
-    var offset = startOffset
-    var remaining = totalBytes
-    var seq = startSeq
-    val maxChunk = 224
-    while (remaining > 0) {
-      val chunk = minOf(remaining, maxChunk)
-      val rsp = sendReadRange(fd = fd, seq = seq++, region = region, offset = offset, length = chunk)
-        ?: return null
-      if (rsp.size < 17 + chunk) {
-        return null
-      }
-      val status = rsp[16].toInt() and 0xFF
-      if (status != 0) {
-        return null
-      }
-      out.write(rsp, 17, chunk)
-      offset += chunk
-      remaining -= chunk
+    totalBytes: Long,
+    filePrefix: String,
+    extension: String,
+    isCancelled: () -> Boolean,
+    onProgress: (bytesDone: Long, totalBytes: Long) -> Unit
+  ): Result<DumpExportResult> {
+    if (totalBytes <= 0L) {
+      return Result.failure(IllegalArgumentException("Invalid dump length: $totalBytes"))
     }
-    return out.toByteArray()
+    val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    val fileName = "${filePrefix}_${stamp}.${extension}"
+    val shaFileName = "${fileName}.sha256"
+
+    val backupDir = File(context.filesDir, "verified_backups")
+    if (!backupDir.exists()) {
+      backupDir.mkdirs()
+    }
+    val internalFile = File(backupDir, fileName)
+    val digest = MessageDigest.getInstance("SHA-256")
+    val maxChunk = 224
+    var offset = 0L
+    var seq = 100
+
+    try {
+      internalFile.outputStream().buffered().use { out ->
+        while (offset < totalBytes) {
+          if (isCancelled()) {
+            internalFile.delete()
+            return Result.failure(IllegalStateException("Dump cancelled by user"))
+          }
+          val chunk = minOf(totalBytes - offset, maxChunk.toLong()).toInt()
+          val rsp = sendReadRange(
+            fd = fd,
+            seq = seq++,
+            region = region,
+            offset = offset.toInt(),
+            length = chunk
+          ) ?: run {
+            internalFile.delete()
+            return Result.failure(IllegalStateException("USB read timeout at offset 0x${offset.toString(16)}"))
+          }
+          if (rsp.size < 17 + chunk) {
+            internalFile.delete()
+            return Result.failure(IllegalStateException("Short packet (${rsp.size} B) at offset 0x${offset.toString(16)}"))
+          }
+          val status = rsp[16].toInt() and 0xFF
+          if (status != 0) {
+            internalFile.delete()
+            return Result.failure(IllegalStateException("Device status=$status at offset 0x${offset.toString(16)} (check cart seating)"))
+          }
+          out.write(rsp, 17, chunk)
+          digest.update(rsp, 17, chunk)
+          offset += chunk.toLong()
+          if (offset % (64L * 1024L) == 0L || offset == totalBytes) {
+            onProgress(offset, totalBytes)
+          }
+        }
+      }
+    } catch (t: Throwable) {
+      internalFile.delete()
+      return Result.failure(t)
+    }
+
+    val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
+    File(backupDir, "${fileName}.sha256").writeText("$shaHex  $fileName\n")
+    val backupRec = BackupRecord(
+      file = internalFile,
+      byteLength = totalBytes,
+      sha256Hex = shaHex
+    )
+
+    val locationLabel = exportFileToDownloads(context, internalFile, fileName, shaFileName, shaHex)
+    return Result.success(
+      DumpExportResult(
+        fileName = fileName,
+        bytesWritten = totalBytes,
+        sha256Hex = shaHex,
+        locationLabel = locationLabel,
+        backupRecord = backupRec
+      )
+    )
+  }
+
+  private fun exportFileToDownloads(
+    context: Context,
+    sourceFile: File,
+    fileName: String,
+    shaFileName: String,
+    shaHex: String
+  ): String {
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val resolver = context.contentResolver
+        val relPath = Environment.DIRECTORY_DOWNLOADS + "/PicoAuroxCartCFW"
+        val values = ContentValues().apply {
+          put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+          put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+          put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        if (uri != null) {
+          resolver.openOutputStream(uri)?.use { out: OutputStream ->
+            sourceFile.inputStream().use { input -> input.copyTo(out) }
+          }
+          val shaValues = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, shaFileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+          }
+          resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, shaValues)?.let { shaUri ->
+            resolver.openOutputStream(shaUri)?.use { out ->
+              out.write("$shaHex  $fileName\n".toByteArray())
+            }
+          }
+          "Downloads/PicoAuroxCartCFW/$fileName"
+        } else {
+          sourceFile.absolutePath
+        }
+      } else {
+        sourceFile.absolutePath
+      }
+    } catch (_: Throwable) {
+      sourceFile.absolutePath
+    }
   }
 
   fun sendRebootBootsel(fd: Int, seq: Int = 2): Boolean {
