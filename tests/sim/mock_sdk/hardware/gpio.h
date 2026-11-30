@@ -1,6 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "pico/time.h"
 
 #define GPIO_IN  0u
 #define GPIO_OUT 1u

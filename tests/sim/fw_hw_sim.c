@@ -228,7 +228,7 @@ int main(void) {
   rlen = exchange_frame(&st, 130u, CMD_PROBE_FLASH, 3u, NULL, 0u, rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
 
-  n64p_read_range_req_t rreq = {0u, 0u, 224u};
+  n64p_read_range_req_t rreq = {0u, {0u, 0u, 0u}, 0u, 224u};
   rlen = exchange_frame(&st, 140u, CMD_READ_RANGE, 4u, &rreq, sizeof(rreq), rsp, sizeof(rsp));
   assert(rlen == sizeof(n64p_pkt_hdr_t) + 1u + 224u);
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);

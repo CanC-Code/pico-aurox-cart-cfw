@@ -4,6 +4,7 @@
 #include <string.h>
 #include "hardware/gpio.h"
 #include "pico/bootrom.h"
+#include "pico/time.h"
 #include "tusb.h"
 
 #define PROTO_RX_CAP 4200u
