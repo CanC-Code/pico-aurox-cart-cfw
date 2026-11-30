@@ -429,6 +429,41 @@
               android:layout_weight="1"
               android:text="Lock /WE Safe" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/txtSelectedRom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:fontFamily="monospace"
+            android:text="ROM Image : NONE (.z64 / .bin)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+          <com.google.android.material.button.MaterialButton
+              android:id="@+id/btnSelectRomImage"
+              style="@style/Widget.Material3.Button.OutlinedButton"
+              android:layout_width="0dp"
+              android:layout_height="wrap_content"
+              android:layout_marginEnd="6dp"
+              android:layout_weight="1"
+              android:text="Select ROM" />
+
+          <com.google.android.material.button.MaterialButton
+              android:id="@+id/btnFlashCartridge"
+              style="@style/Widget.Material3.Button.TonalButton"
+              android:layout_width="0dp"
+              android:layout_height="wrap_content"
+              android:layout_marginStart="6dp"
+              android:layout_weight="1"
+              android:text="Flash Cart" />
+        </LinearLayout>
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 

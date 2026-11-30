@@ -378,6 +378,130 @@ object UsbSessionManager {
     return rsp != null && rsp.size >= 17 && (rsp[16].toInt() and 0xFF) == 0
   }
 
+
+  const val WRITE_CHUNK_MAX_BYTES: Int = 224
+  const val ERASE_BLOCK_MAX_BYTES: Int = 65536
+
+  fun sendEraseBlock(
+    fd: Int,
+    seq: Int,
+    region: Int,
+    blockOffset: Int,
+    blockSize: Int
+  ): Boolean {
+    val payload = ByteBuffer.allocate(12)
+      .order(ByteOrder.LITTLE_ENDIAN)
+      .put(region.toByte())
+      .put(0.toByte())
+      .put(0.toByte())
+      .put(0.toByte())
+      .putInt(blockOffset)
+      .putInt(blockSize)
+      .array()
+    val rsp = transactVendorCommand(
+      fd = fd,
+      cmd = NativeUsbBridge.CMD_ERASE_BLOCK,
+      seq = seq,
+      payload = payload,
+      rxCapacity = 64
+    )
+    return rsp != null && rsp.size >= 17 && (rsp[16].toInt() and 0xFF) == 0
+  }
+
+  fun sendWriteBuf(
+    fd: Int,
+    seq: Int,
+    region: Int,
+    offset: Int,
+    data: ByteArray,
+    length: Int = data.size
+  ): Boolean {
+    if (length <= 0 || length > WRITE_CHUNK_MAX_BYTES || length > data.size) {
+      return false
+    }
+    val payload = ByteBuffer.allocate(12 + length)
+      .order(ByteOrder.LITTLE_ENDIAN)
+      .put(region.toByte())
+      .put(0.toByte())
+      .put(0.toByte())
+      .put(0.toByte())
+      .putInt(offset)
+      .putInt(length)
+      .put(data, 0, length)
+      .array()
+    val rsp = transactVendorCommand(
+      fd = fd,
+      cmd = NativeUsbBridge.CMD_WRITE_BUF,
+      seq = seq,
+      payload = payload,
+      rxCapacity = 64
+    )
+    return rsp != null && rsp.size >= 17 && (rsp[16].toInt() and 0xFF) == 0
+  }
+
+  fun flashImageWithVerification(
+    fd: Int,
+    region: Int,
+    imageBytes: ByteArray,
+    startSeq: Int,
+    isCancelled: () -> Boolean,
+    onProgress: (bytesDone: Long, totalBytes: Long) -> Unit
+  ): Result<Long> {
+    if (imageBytes.isEmpty()) {
+      return Result.failure(IllegalArgumentException("Cartridge image is empty"))
+    }
+    var seq = startSeq
+    val total = imageBytes.size.toLong()
+    var erasedUntil = 0
+    var offset = 0
+
+    try {
+      while (offset < imageBytes.size) {
+        if (isCancelled()) {
+          return Result.failure(IllegalStateException("Flash cancelled by user"))
+        }
+        if (offset >= erasedUntil) {
+          val blkSize = minOf(ERASE_BLOCK_MAX_BYTES, imageBytes.size - erasedUntil)
+          if (!sendEraseBlock(fd = fd, seq = seq++, region = region, blockOffset = erasedUntil, blockSize = blkSize)) {
+            return Result.failure(IllegalStateException("CMD_ERASE_BLOCK failed at 0x${erasedUntil.toString(16)}"))
+          }
+          erasedUntil += blkSize
+        }
+
+        val chunkLen = minOf(WRITE_CHUNK_MAX_BYTES, imageBytes.size - offset)
+        val slice = imageBytes.copyOfRange(offset, offset + chunkLen)
+        if (!sendWriteBuf(fd = fd, seq = seq++, region = region, offset = offset, data = slice, length = chunkLen)) {
+          return Result.failure(IllegalStateException("CMD_WRITE_BUF failed at 0x${offset.toString(16)}"))
+        }
+
+        val readRsp = sendReadRange(
+          fd = fd,
+          seq = seq++,
+          region = region,
+          offset = offset,
+          length = chunkLen
+        ) ?: return Result.failure(IllegalStateException("Read-back timeout at 0x${offset.toString(16)}"))
+
+        if (readRsp.size < 17 + chunkLen || (readRsp[16].toInt() and 0xFF) != 0) {
+          return Result.failure(IllegalStateException("Read-back error at 0x${offset.toString(16)}"))
+        }
+        for (i in 0 until chunkLen) {
+          if (readRsp[17 + i] != slice[i]) {
+            return Result.failure(IllegalStateException("Verify mismatch at 0x${(offset + i).toString(16)}"))
+          }
+        }
+
+        offset += chunkLen
+        if (offset % (16 * 1024) == 0 || offset == imageBytes.size) {
+          onProgress(offset.toLong(), total)
+        }
+      }
+      return Result.success(total)
+    } finally {
+      runCatching { sendDisarmWrite(fd = fd, seq = seq++) }
+    }
+  }
+
   fun stageFirmwareAsset(context: Context, target: FirmwareTarget): File? {
     val assetName = when (target) {
       FirmwareTarget.CUSTOM_DUMPER -> Uf2AssetManager.CUSTOM_UF2_ASSET

@@ -74,6 +74,9 @@ class MainActivity : AppCompatActivity() {
   private var twoStepConfirmed: Boolean = false
   private var verifiedBackup: BackupRecord? = null
   private var lastVerifiedDumpName: String = "NONE"
+  private var selectedRomBytesData: ByteArray? = null
+  private var selectedRomLabel: String = "NONE"
+  private lateinit var txtSelectedRom: TextView
   private var lastActionText: String = "Initializing"
   private var activeJob: Job? = null
 
@@ -155,6 +158,30 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private val selectRomImageLauncher = registerForActivityResult(
+    ActivityResultContracts.OpenDocument()
+  ) { uri: Uri? ->
+    if (uri == null) return@registerForActivityResult
+    lifecycleScope.launch {
+      val loaded = withContext(Dispatchers.IO) {
+        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        if (bytes == null || bytes.isEmpty()) null
+        else Pair(uri.lastPathSegment ?: "rom_image.z64", bytes)
+      }
+      if (loaded != null) {
+        selectedRomLabel = loaded.first
+        selectedRomBytesData = loaded.second
+        val shaPrefix = WriteGuardManager.sha256Hex(loaded.second).take(10)
+        txtSelectedRom.text = "ROM Image : ${loaded.first} (${loaded.second.size}B, $shaPrefix)"
+        lastActionText = "Loaded ROM image ${loaded.first} (${loaded.second.size}B)"
+      } else {
+        lastActionText = "Selected ROM image is empty or unreadable"
+      }
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+    }
+  }
+
   private val importFactoryUf2Launcher = registerForActivityResult(
     ActivityResultContracts.OpenDocument()
   ) { uri: Uri? ->
@@ -209,6 +236,7 @@ class MainActivity : AppCompatActivity() {
     statusText = findViewById(R.id.statusText)
     txtEventLog = findViewById(R.id.txtEventLog)
     spinnerRomSize = findViewById(R.id.spinnerRomSize)
+    txtSelectedRom = findViewById(R.id.txtSelectedRom)
 
     setupSpinner()
     setupButtons()
@@ -404,6 +432,14 @@ class MainActivity : AppCompatActivity() {
       }
     }
 
+    findViewById<MaterialButton>(R.id.btnSelectRomImage).setOnClickListener {
+      selectRomImageLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+    }
+
+    findViewById<MaterialButton>(R.id.btnFlashCartridge).setOnClickListener {
+      startCartridgeFlashJob()
+    }
+
     findViewById<MaterialButton>(R.id.btnCopyLog).setOnClickListener {
       val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
       cm.setPrimaryClip(ClipData.newPlainText("PicoAuroxCartCFW Log", txtEventLog.text))
@@ -434,6 +470,68 @@ class MainActivity : AppCompatActivity() {
         }
       }
       lastActionText = msg
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+    }
+  }
+
+  private fun startCartridgeFlashJob() {
+    val img = selectedRomBytesData
+    if (img == null || img.isEmpty()) {
+      lastActionText = "Flash blocked: select a .z64/.bin ROM image first"
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+      return
+    }
+    if (!weArmed || !WriteGuardManager.canArmWrite(twoStepConfirmed, verifiedBackup, cartIdentified, headerCrc32)) {
+      lastActionText = "Flash blocked: requires verified backup + Step 1 confirm + identified cart + /WE ARMED"
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+      return
+    }
+    activeJob?.cancel()
+    activeJob = lifecycleScope.launch {
+      val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
+      val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+      if (pfd == null) {
+        weArmed = false
+        lastActionText = "Flash blocked: no active vendor USB device; /WE locked"
+        appendLog(lastActionText)
+        updateBadgesAndTelemetry()
+        return@launch
+      }
+
+      cardProgress.visibility = View.VISIBLE
+      txtProgressTitle.text = "Flashing $selectedRomLabel"
+      progressBar.progress = 0
+      txtProgressDetail.text = "0 / ${img.size} bytes (0%)"
+
+      val res = withContext(Dispatchers.IO) {
+        pfd.use { descriptor ->
+          UsbSessionManager.flashImageWithVerification(
+            fd = descriptor.fd,
+            region = 0,
+            imageBytes = img,
+            startSeq = nextSeq(),
+            isCancelled = { !coroutineContext[Job]?.isActive!! },
+            onProgress = { done, total ->
+              runOnUiThread {
+                val pct = ((done * 100L) / total).toInt()
+                progressBar.progress = ((done * 1000L) / total).toInt()
+                txtProgressDetail.text = "$done / $total bytes ($pct%)"
+              }
+            }
+          )
+        }
+      }
+
+      weArmed = false
+      twoStepConfirmed = false
+      cardProgress.visibility = View.GONE
+      lastActionText = res.fold(
+        onSuccess = { written -> "Flashed & verified $written bytes ($selectedRomLabel); /WE locked" },
+        onFailure = { err -> "Flash aborted: ${err.message} (/WE locked)" }
+      )
       appendLog(lastActionText)
       updateBadgesAndTelemetry()
     }
