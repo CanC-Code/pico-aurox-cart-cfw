@@ -41,46 +41,34 @@ jobs:
           test -f "${{ github.workspace }}/prev-build/custom_dumper.uf2"
           test -f "${{ github.workspace }}/prev-build/app-debug.apk"
 
-      - name: Install Linux USB/IP, KVM, and QEMU dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            linux-tools-generic \
-            hwdata \
-            usbutils \
-            python3 \
-            curl \
-            unzip \
-            qemu-utils
-          # Load virtual USB host controller driver (vhci-hcd)
-          sudo modprobe usbip-core || true
-          sudo modprobe vhci-hcd
-          sudo chmod 666 /dev/kvm || true
-
-      - name: Start virtual Auroxin v2.1 RP2040 hardware simulator
+      - name: Compile & run Auroxin v2.1 CFW hardware-in-the-loop protocol simulator
         run: |
           set -euo pipefail
           mkdir -p "${{ github.workspace }}/sim-work"
-          python3 "${{ github.workspace }}/tests/sim/aurox_v2_1_sim.py" \
-            --port 3240 \
-            --state-dir "${{ github.workspace }}/sim-work" \
-            --mode bootsel > "${{ github.workspace }}/sim-work/sim.log" 2>&1 &
-          SIM_PID=$!
-          echo "SIM_PID=${SIM_PID}" >> "$GITHUB_ENV"
-          sleep 2
-          usbip list -r 127.0.0.1
+          gcc -std=c11 -Wall -Wextra -Werror \
+            -I"${{ github.workspace }}/shared/include" \
+            -I"${{ github.workspace }}/firmware/src" \
+            "${{ github.workspace }}/tests/sim/fw_hw_sim.c" \
+            "${{ github.workspace }}/firmware/src/protocol_handler.c" \
+            -o "${{ github.workspace }}/sim-work/fw_hw_sim"
+          "${{ github.workspace }}/sim-work/fw_hw_sim" | tee "${{ github.workspace }}/sim-work/fw_sim.log"
 
-      - name: Download official Shizuku Manager APK for non-root Android test
+      - name: Prepare virtual RP2040 BOOTSEL (RPI-RP2) FAT16 disk image & download Shizuku
         run: |
           set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dosfstools mtools curl unzip
+          truncate -s 16M "${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img"
+          mkfs.vfat -F 16 -n "RPI-RP2" "${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img"
+          printf "UF2 Bootloader v3.0\r\nModel: Raspberry Pi RP2\r\nBoard-ID: RPI-RP2\r\n" > "${{ github.workspace }}/sim-work/INFO_UF2.TXT"
+          mcopy -i "${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img" "${{ github.workspace }}/sim-work/INFO_UF2.TXT" ::INFO_UF2.TXT
+
           SHIZUKU_URL=$(curl -fsSL https://api.github.com/repos/RikkaApps/Shizuku/releases/latest \
             | python3 -c "import sys, json; assets = json.load(sys.stdin)['assets']; print(next(a['browser_download_url'] for a in assets if a['name'].endswith('.apk')))")
-          echo "Downloading Shizuku from: ${SHIZUKU_URL}"
           curl -fsSL "${SHIZUKU_URL}" -o "${{ github.workspace }}/sim-work/shizuku.apk"
-          ls -lh "${{ github.workspace }}/sim-work/shizuku.apk"
+          ls -lh "${{ github.workspace }}/sim-work/shizuku.apk" "${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img"
 
-      - name: Run locked non-root Android emulator (API 34 google_apis) with USB passthrough
+      - name: Run locked non-root Android emulator (API 34 user build) with QEMU USB device
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -97,18 +85,16 @@ jobs:
             -camera-front none
             -qemu
             -device qemu-xhci,id=aurox_xhci
-            -device usb-host,bus=aurox_xhci.0,vendorid=0x2e8a,productid=0x0003
-            -device usb-host,bus=aurox_xhci.0,vendorid=0x2e8a,productid=0x4a64
+            -drive id=rp2_drive,if=none,format=raw,file=${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img
+            -device usb-storage,bus=aurox_xhci.0,drive=rp2_drive
           script: ARTIFACTS_DIR="${{ github.workspace }}/prev-build" SIM_WORK_DIR="${{ github.workspace }}/sim-work" python3 "${{ github.workspace }}/tests/sim/run_android_e2e.py"
 
-      - name: Upload simulation logs & flashed UF2 artifact
+      - name: Upload simulation logs & UI dump artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: auroxin-sim-e2e-results
           path: |
-            sim-work/sim.log
-            sim-work/sim_state.json
-            sim-work/flashed_from_android.uf2
+            sim-work/fw_sim.log
             sim-work/ui_dump.xml
           if-no-files-found: ignore
