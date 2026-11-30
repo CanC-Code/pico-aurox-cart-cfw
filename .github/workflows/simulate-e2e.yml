@@ -74,21 +74,22 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis_playstore
+          target: default
           arch: x86_64
           profile: pixel_6
+          emulator-boot-timeout: 900
           force-avd-creation: false
           emulator-options: >-
             -no-window
             -gpu swiftshader_indirect
             -noaudio
             -no-boot-anim
+            -no-snapshot-save
             -camera-back none
             -camera-front none
             -qemu
-            -device qemu-xhci,id=aurox_xhci
             -drive id=rp2_drive,if=none,format=raw,file=${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img
-            -device usb-storage,bus=aurox_xhci.0,drive=rp2_drive
+            -device usb-storage,drive=rp2_drive
           script: ARTIFACTS_DIR="${{ github.workspace }}/prev-build" SIM_WORK_DIR="${{ github.workspace }}/sim-work" python3 "${{ github.workspace }}/tests/sim/run_android_e2e.py"
 
       - name: Upload simulation logs & UI dump artifact
