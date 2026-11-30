@@ -273,8 +273,8 @@ object UsbSessionManager {
     val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
     File(backupDir, "${fileName}.sha256").writeText("$shaHex  $fileName\n")
     val backupRec = BackupRecord(
-      file = internalFile,
-      byteLength = totalBytes,
+      backupFile = internalFile,
+      byteCount = totalBytes,
       sha256Hex = shaHex
     )
 

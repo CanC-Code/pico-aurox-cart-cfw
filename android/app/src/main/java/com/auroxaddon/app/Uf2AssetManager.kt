@@ -10,7 +10,7 @@ object Uf2AssetManager {
   const val CUSTOM_UF2_ASSET: String = "custom_dumper.uf2"
   const val FACTORY_UF2_ASSET: String = "factory_aurox.uf2"
   private const val UF2_MAGIC_START0: Int = 0x0A324655
-  private const val UF2_MAGIC_START1: Int = 0x9E5D5157
+  private const val UF2_MAGIC_START1: Int = 0x9E5D5157.toInt()
   private const val UF2_MAGIC_END: Int = 0x0AB16F30
   private const val RP2040_FAMILY_ID: Int = 0xE48BFF56.toInt()
 

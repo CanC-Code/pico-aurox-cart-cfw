@@ -214,7 +214,7 @@ class MainActivity : AppCompatActivity() {
 
     findViewById<MaterialButton>(R.id.btnStageBackupAndConfirm).setOnClickListener {
       val existing = verifiedBackup
-      if (existing != null && existing.file.isFile() && existing.byteLength >= 4096L) {
+      if (existing != null && existing.backupFile.isFile() && existing.byteCount >= 4096L) {
         twoStepConfirmed = true
         lastActionMessage = "Step 1 OK: using verified backup (${existing.sha256Hex.take(12)}...)"
       } else {
@@ -616,7 +616,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     val backupSummary = verifiedBackup?.let {
-      "${it.byteLength} B (${it.sha256Hex.take(10)}...)"
+      "${it.byteCount} B (${it.sha256Hex.take(10)}...)"
     } ?: "NONE"
 
     val statusView = findViewById<TextView>(R.id.statusText)
