@@ -69,11 +69,11 @@ jobs:
       - name: Run locked non-root Android emulator (API 34 user build) with QEMU USB device
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 30
           target: default
           arch: x86_64
           profile: pixel_6
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 600
           force-avd-creation: false
           emulator-options: >-
             -no-window
