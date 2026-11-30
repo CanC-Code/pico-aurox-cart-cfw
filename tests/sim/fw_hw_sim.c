@@ -303,6 +303,7 @@ int main(void) {
   printf("[fw-sim] 6/6 Negative fault tests (unarmed WRITE_BUF, bad magic, CRC mismatch) verified.\n");
 
   /* 7. Armed CMD_ERASE_BLOCK + CMD_WRITE_BUF + CMD_READ_RANGE read-back check */
+  st.header_crc32 = vrsp.header_crc32;
   n64p_arm_write_req_t armed_req = {N64P_ARM_MAGIC, vrsp.header_crc32, 8000u};
   rlen = exchange_frame(&st, 5600u, CMD_ARM_WRITE, 12u, &armed_req, sizeof(armed_req), rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
