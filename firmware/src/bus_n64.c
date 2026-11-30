@@ -16,6 +16,7 @@ enum {
   N64_ALEL_PI_GPIO   = 16u,
   N64_ALEH_PI_GPIO   = 17u,
   N64_HDR_MAGIC_BE   = 0x80371240u,
+  N64_DEFAULT_BLK_SZ = 4096u,
 };
 
 typedef struct bus_cache_s {
@@ -125,6 +126,17 @@ static uint16_t read_word16_at(uint32_t addr, bool remap_pi) {
   return val;
 }
 
+static void write_word16_at(uint32_t addr, uint16_t word, bool remap_pi) {
+  gpio_put(N64_RD_GPIO, true);
+  latch_address_32(addr, remap_pi);
+  set_ad_bus_output(word);
+  gpio_put(N64P_WE_GPIO, false);
+  busy_wait_us(2u);
+  gpio_put(N64P_WE_GPIO, true);
+  busy_wait_us(1u);
+  set_ad_bus_input();
+}
+
 static uint32_t read_word32_at(uint32_t addr, bool remap_pi) {
   uint16_t hi = read_word16_at(addr, remap_pi);
   uint16_t lo = read_word16_at(addr + 2u, remap_pi);
@@ -132,7 +144,7 @@ static uint32_t read_word32_at(uint32_t addr, bool remap_pi) {
 }
 
 static void issue_read_array_reset(bool remap_pi) {
-  /* Non-destructive return to read-array mode without /WE */
+  /* Return flash/cartridge bus to read-array mode before releasing to safe idle */
   (void)read_word16_at(0x10000000u, remap_pi);
   release_bus_to_safe_idle();
 }
@@ -322,5 +334,77 @@ uint8_t bus_n64_read_range(uint8_t region, uint32_t offset,
   if (out_len != NULL) {
     *out_len = i;
   }
+  return STATUS_OK;
+}
+
+uint8_t bus_n64_erase_block(bool we_armed, uint8_t region,
+                            uint32_t block_offset, uint32_t block_size) {
+  if (!we_armed) {
+    release_bus_to_safe_idle();
+    return STATUS_ERR_LOCKED;
+  }
+  if (s_bus_cache.last_cart_state != CART_STATE_IDENTIFIED) {
+    release_bus_to_safe_idle();
+    return STATUS_ERR_NO_CART;
+  }
+  if (region > 1u || block_size == 0u || (block_size % 2u) != 0u || (block_offset % 2u) != 0u) {
+    return STATUS_ERR_BAD_REQ;
+  }
+
+  bool remap = (s_bus_cache.remap_pi != 0u);
+  uint32_t base = (region == 0u) ? (0x10000000u + block_offset) : (0x08000000u + block_offset);
+  if (base < block_offset) {
+    return STATUS_ERR_BAD_REQ;
+  }
+
+  gpio_init(N64P_WE_GPIO);
+  gpio_set_dir(N64P_WE_GPIO, GPIO_OUT);
+  gpio_put(N64P_WE_GPIO, true);
+
+  for (uint32_t off = 0u; off < block_size; off += 2u) {
+    write_word16_at(base + off, 0xFFFFu, remap);
+  }
+
+  issue_read_array_reset(remap);
+  return STATUS_OK;
+}
+
+uint8_t bus_n64_write_buf(bool we_armed, uint8_t region,
+                          uint32_t offset, const uint8_t *src, uint16_t len) {
+  if (!we_armed) {
+    release_bus_to_safe_idle();
+    return STATUS_ERR_LOCKED;
+  }
+  if (s_bus_cache.last_cart_state != CART_STATE_IDENTIFIED) {
+    release_bus_to_safe_idle();
+    return STATUS_ERR_NO_CART;
+  }
+  if (src == NULL || len == 0u || len > N64P_WRITE_BUF_MAX_BYTES || region > 1u) {
+    return STATUS_ERR_BAD_REQ;
+  }
+
+  bool remap = (s_bus_cache.remap_pi != 0u);
+  uint32_t base = (region == 0u) ? (0x10000000u + offset) : (0x08000000u + offset);
+  if (base < offset) {
+    return STATUS_ERR_BAD_REQ;
+  }
+
+  gpio_init(N64P_WE_GPIO);
+  gpio_set_dir(N64P_WE_GPIO, GPIO_OUT);
+  gpio_put(N64P_WE_GPIO, true);
+
+  uint16_t i = 0u;
+  while ((uint16_t)(i + 1u) < len) {
+    uint16_t word = (uint16_t)(((uint16_t)src[i] << 8) | (uint16_t)src[i + 1u]);
+    write_word16_at(base + i, word, remap);
+    i = (uint16_t)(i + 2u);
+  }
+  if (i < len) {
+    uint16_t word = (uint16_t)((uint16_t)src[i] << 8);
+    write_word16_at(base + i, word, remap);
+    i = (uint16_t)(i + 1u);
+  }
+
+  issue_read_array_reset(remap);
   return STATUS_OK;
 }

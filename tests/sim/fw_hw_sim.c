@@ -62,6 +62,16 @@ void gpio_put(unsigned int gpio, bool value) {
     } else if (gpio == 19u) {
       s_rd_low = !value;
     }
+      } else if (gpio == N64P_WE_GPIO && s_gpio_dir[N64P_WE_GPIO] == GPIO_OUT && prev == 1u && !value) {
+        uint16_t wval = 0u;
+        for (unsigned int p = 0u; p < 16u; ++p) {
+          if (s_gpio_out[p]) wval |= (uint16_t)(1u << p);
+        }
+        if (s_cart_present && s_latched_addr >= 0x10000000u && (s_latched_addr - 0x10000000u + 1u) < sizeof(s_sim_rom)) {
+          uint32_t off = s_latched_addr - 0x10000000u;
+          s_sim_rom[off] = (uint8_t)(wval >> 8);
+          s_sim_rom[off + 1u] = (uint8_t)(wval & 0xFFu);
+        }
   }
 }
 
@@ -236,8 +246,8 @@ int main(void) {
   printf("[fw-sim] 2/5 Seated cart Verify, Probe, and 224B ROM Read-Range over latched AD0-AD15 verified.\n");
 
   /* 3. Reject erase/write while locked, arm with magic + cart CRC, then auto-disarm on timeout */
-  uint32_t dummy_off = 0u;
-  rlen = exchange_frame(&st, 150u, CMD_ERASE_BLOCK, 5u, &dummy_off, sizeof(dummy_off), rsp, sizeof(rsp));
+  n64p_erase_block_req_t dummy_ereq = {0u, {0u, 0u, 0u}, 0x200u, 16u};
+  rlen = exchange_frame(&st, 150u, CMD_ERASE_BLOCK, 5u, &dummy_ereq, sizeof(dummy_ereq), rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_ERR_LOCKED);
   assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
 
@@ -289,5 +299,28 @@ int main(void) {
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_ERR_CRC_MISM);
   assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
   printf("[fw-sim] 6/6 Negative fault tests (unarmed WRITE_BUF, bad magic, CRC mismatch) verified.\n");
+
+  /* 7. Armed CMD_ERASE_BLOCK + CMD_WRITE_BUF + CMD_READ_RANGE read-back check */
+  n64p_arm_write_req_t armed_req = {N64P_ARM_MAGIC, vrsp.header_crc32, 8000u};
+  rlen = exchange_frame(&st, 5600u, CMD_ARM_WRITE, 12u, &armed_req, sizeof(armed_req), rsp, sizeof(rsp));
+  assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
+
+  n64p_erase_block_req_t ereq = {0u, {0u, 0u, 0u}, 0x200u, 8u};
+  rlen = exchange_frame(&st, 5610u, CMD_ERASE_BLOCK, 13u, &ereq, sizeof(ereq), rsp, sizeof(rsp));
+  assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
+
+  uint8_t wbuf[sizeof(n64p_write_buf_hdr_t) + 6u];
+  n64p_write_buf_hdr_t whdr = {0u, {0u, 0u, 0u}, 0x200u, 6u};
+  uint8_t wdata[6u] = {0xA1u, 0xB2u, 0xC3u, 0xD4u, 0xE5u, 0xF6u};
+  memcpy(wbuf, &whdr, sizeof(whdr));
+  memcpy(wbuf + sizeof(whdr), wdata, sizeof(wdata));
+  rlen = exchange_frame(&st, 5620u, CMD_WRITE_BUF, 14u, wbuf, sizeof(wbuf), rsp, sizeof(rsp));
+  assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
+
+  n64p_read_range_req_t chk_req = {0u, {0u, 0u, 0u}, 0x200u, 6u};
+  rlen = exchange_frame(&st, 5630u, CMD_READ_RANGE, 15u, &chk_req, sizeof(chk_req), rsp, sizeof(rsp));
+  assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
+  assert(memcmp(rsp + sizeof(n64p_pkt_hdr_t) + 1u, wdata, sizeof(wdata)) == 0);
+  printf("[fw-sim] 7/7 Armed CMD_ERASE_BLOCK, CMD_WRITE_BUF, and read-back verified.\n");
   return 0;
 }

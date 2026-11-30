@@ -9,6 +9,8 @@
 extern "C" {
 #endif
 
+#define N64P_WRITE_BUF_MAX_BYTES 256u
+
 typedef struct __attribute__((packed)) n64p_verify_rsp_s {
   uint8_t  cart_state;
   uint8_t  is_original_maskrom;
@@ -37,6 +39,20 @@ typedef struct __attribute__((packed)) n64p_read_range_req_s {
   uint32_t length;
 } n64p_read_range_req_t;
 
+typedef struct __attribute__((packed)) n64p_erase_block_req_s {
+  uint8_t  region; /* 0 = ROM, 1 = SAVE */
+  uint8_t  reserved[3];
+  uint32_t block_offset;
+  uint32_t block_size;
+} n64p_erase_block_req_t;
+
+typedef struct __attribute__((packed)) n64p_write_buf_hdr_s {
+  uint8_t  region; /* 0 = ROM, 1 = SAVE */
+  uint8_t  reserved[3];
+  uint32_t offset;
+  uint32_t length;
+} n64p_write_buf_hdr_t;
+
 void bus_n64_init_safe(void);
 void bus_n64_probe_cart_state(uint8_t *out_cart_state,
                               uint32_t *out_header_word0,
@@ -45,6 +61,10 @@ uint8_t bus_n64_verify_original(n64p_verify_rsp_t *out_rsp);
 uint8_t bus_n64_probe_flash(n64p_flash_probe_rsp_t *out_rsp);
 uint8_t bus_n64_read_range(uint8_t region, uint32_t offset,
                            uint8_t *dst, uint16_t len, uint16_t *out_len);
+uint8_t bus_n64_erase_block(bool we_armed, uint8_t region,
+                            uint32_t block_offset, uint32_t block_size);
+uint8_t bus_n64_write_buf(bool we_armed, uint8_t region,
+                          uint32_t offset, const uint8_t *src, uint16_t len);
 
 #ifdef __cplusplus
 }
