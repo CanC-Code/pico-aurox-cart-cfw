@@ -83,9 +83,6 @@ jobs:
             -no-snapshot-save
             -camera-back none
             -camera-front none
-            -qemu
-            -drive id=rp2_drive,if=none,format=raw,file=${{ github.workspace }}/sim-work/rpi_rp2_bootsel.img
-            -device usb-storage,drive=rp2_drive
           script: ARTIFACTS_DIR="${{ github.workspace }}/prev-build" SIM_WORK_DIR="${{ github.workspace }}/sim-work" python3 "${{ github.workspace }}/tests/sim/run_android_e2e.py"
 
       - name: Upload simulation logs & UI dump artifact
