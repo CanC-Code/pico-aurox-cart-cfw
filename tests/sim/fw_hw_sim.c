@@ -48,6 +48,17 @@ void gpio_set_dir(unsigned int gpio, bool out) {
 void gpio_put(unsigned int gpio, bool value) {
   if (gpio < 30u) {
     uint8_t prev = s_gpio_out[gpio];
+    if (gpio == N64P_WE_GPIO && s_gpio_dir[N64P_WE_GPIO] == GPIO_OUT && prev == 1u && !value) {
+      uint16_t wval = 0u;
+      for (unsigned int p = 0u; p < 16u; ++p) {
+        if (s_gpio_out[p]) wval |= (uint16_t)(1u << p);
+      }
+      if (s_cart_present && s_latched_addr >= 0x10000000u && (s_latched_addr - 0x10000000u + 1u) < sizeof(s_sim_rom)) {
+        uint32_t off = s_latched_addr - 0x10000000u;
+        s_sim_rom[off] = (uint8_t)(wval >> 8);
+        s_sim_rom[off + 1u] = (uint8_t)(wval & 0xFFu);
+      }
+    }
     s_gpio_out[gpio] = value ? 1u : 0u;
 
     /* Emulate 74LVC16373 transparent address latches on ALEH (28) and ALEL (17) */
@@ -62,16 +73,7 @@ void gpio_put(unsigned int gpio, bool value) {
     } else if (gpio == 19u) {
       s_rd_low = !value;
     }
-      } else if (gpio == N64P_WE_GPIO && s_gpio_dir[N64P_WE_GPIO] == GPIO_OUT && prev == 1u && !value) {
-        uint16_t wval = 0u;
-        for (unsigned int p = 0u; p < 16u; ++p) {
-          if (s_gpio_out[p]) wval |= (uint16_t)(1u << p);
-        }
-        if (s_cart_present && s_latched_addr >= 0x10000000u && (s_latched_addr - 0x10000000u + 1u) < sizeof(s_sim_rom)) {
-          uint32_t off = s_latched_addr - 0x10000000u;
-          s_sim_rom[off] = (uint8_t)(wval >> 8);
-          s_sim_rom[off + 1u] = (uint8_t)(wval & 0xFFu);
-        }
+
   }
 }
 
@@ -280,7 +282,7 @@ int main(void) {
 
   /* 6. Negative/fault checks: bad arm magic, wrong cart CRC, and unarmed CMD_WRITE_BUF */
   st.cart_state = CART_STATE_IDENTIFIED;
-  st.cart_header_crc32 = 0x11223344u;
+  st.header_crc32 = 0x11223344u;
   uint8_t wbuf_payload[20] = {0};
   rlen = exchange_frame(&st, 5500u, CMD_WRITE_BUF, 9u, wbuf_payload, sizeof(wbuf_payload), rsp, sizeof(rsp));
   assert(rlen >= sizeof(n64p_pkt_hdr_t) + 1u);
