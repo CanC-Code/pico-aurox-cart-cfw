@@ -2,9 +2,6 @@ name: Simulate Auroxin v2.1 Hardware & Locked Android E2E
 
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: ["Build RP2040 UF2 and Android APK"]
-    types: [completed]
 
 permissions:
   actions: read
@@ -12,7 +9,6 @@ permissions:
 
 jobs:
   simulate-e2e:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
