@@ -1,0 +1,14 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#define GPIO_IN  0u
+#define GPIO_OUT 1u
+
+void gpio_init(unsigned int gpio);
+void gpio_set_dir(unsigned int gpio, bool out);
+void gpio_put(unsigned int gpio, bool value);
+void gpio_pull_up(unsigned int gpio);
+void gpio_disable_pulls(unsigned int gpio);
+void gpio_put_masked(uint32_t mask, uint32_t value);
+uint32_t gpio_get_all(void);
