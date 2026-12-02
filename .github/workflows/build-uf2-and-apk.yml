@@ -91,11 +91,11 @@ jobs:
           rm -rf "$FACTORY_SRC" "$FACTORY_BUILD"
           git clone --depth=1 --branch main https://github.com/Auroxin/N64xCart-Dumper.git "$FACTORY_SRC"
 
-          python3 - <<'PY'
-          import os
+          python3 - <<'PY' "$FACTORY_SRC"
+          import sys
           from pathlib import Path
 
-          cm = Path(os.environ["FACTORY_SRC"]) / "firmware" / "N64xCartDumper" / "CMakeLists.txt"
+          cm = Path(sys.argv[1]) / "firmware" / "N64xCartDumper" / "CMakeLists.txt"
           lines = cm.read_text(encoding="utf-8").splitlines(keepends=True)
           seen_extra = False
           filtered = []
