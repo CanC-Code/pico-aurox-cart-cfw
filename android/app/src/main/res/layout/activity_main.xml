@@ -12,23 +12,47 @@
       android:orientation="vertical"
       android:padding="16dp">
 
-    <!-- Header & Live Pill Badges -->
-    <TextView
+    <!-- Top Header & Firmware Settings Toggle -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Pico Aurox Cart CFW"
-        android:textColor="@color/text_primary"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:text="RP2040 N64 Cartridge Auditor, Dumper &amp; Write-Gated Flasher"
-        android:textColor="@color/text_secondary"
-        android:textSize="13sp" />
+      <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1"
+          android:orientation="vertical">
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Pico Aurox Cart CFW"
+            android:textColor="@color/text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Auroxin v2.1 N64 Auditor, Dumper &amp; /WE-Gated Flasher"
+            android:textColor="@color/text_secondary"
+            android:textSize="12.5sp" />
+      </LinearLayout>
+
+      <com.google.android.material.button.MaterialButton
+          android:id="@+id/btnToggleSettings"
+          style="@style/Widget.Material3.Button.TonalButton"
+          android:layout_width="wrap_content"
+          android:layout_height="40dp"
+          android:layout_marginStart="8dp"
+          android:text="Firmware Settings"
+          android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Live Pill Badges -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -44,7 +68,7 @@
           android:background="@drawable/bg_pill_warn"
           android:gravity="center"
           android:paddingHorizontal="8dp"
-          android:paddingVertical="6dp"
+          android:paddingVertical="7dp"
           android:text="SHIZUKU: CHECKING"
           android:textColor="@color/status_warn_fg"
           android:textSize="11sp"
@@ -59,14 +83,90 @@
           android:background="@drawable/bg_pill_ok"
           android:gravity="center"
           android:paddingHorizontal="8dp"
-          android:paddingVertical="6dp"
+          android:paddingVertical="7dp"
           android:text="/WE: LOCKED SAFE"
           android:textColor="@color/status_ok_fg"
           android:textSize="11sp"
           android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Progress Banner Card -->
+    <!-- Collapsible Firmware Settings Panel (No-Cart Maintenance & BOOTSEL) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/panelFirmwareSettings"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="@color/bg_card_elevated"
+        app:cardCornerRadius="14dp"
+        app:strokeColor="@color/accent_primary"
+        app:strokeWidth="1dp">
+
+      <LinearLayout
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:orientation="vertical"
+          android:padding="14dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="FIRMWARE SETTINGS (RP2040 BOOTSEL · NO CART)"
+            android:textColor="@color/accent_primary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Remove cartridge before flashing UF2 images. Use BOOTSEL mode for CFW or factory revert."
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFlashCustomBootsel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Flash custom_dumper.uf2 (BOOTSEL USB)" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+          <com.google.android.material.button.MaterialButton
+              android:id="@+id/btnImportFactoryUf2"
+              style="@style/Widget.Material3.Button.OutlinedButton"
+              android:layout_width="0dp"
+              android:layout_height="wrap_content"
+              android:layout_marginEnd="6dp"
+              android:layout_weight="1"
+              android:text="Import Factory .uf2" />
+
+          <com.google.android.material.button.MaterialButton
+              android:id="@+id/btnFlashFactoryBootsel"
+              style="@style/Widget.Material3.Button.TonalButton"
+              android:layout_width="0dp"
+              android:layout_height="wrap_content"
+              android:layout_marginStart="6dp"
+              android:layout_weight="1"
+              android:text="Restore Factory" />
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnRebootBootsel"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Software Reboot to BOOTSEL (0x7F)" />
+      </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Active Transfer Progress Banner -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardProgress"
         android:layout_width="match_parent"
@@ -133,7 +233,7 @@
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Card 1: Live Hardware & Cartridge Telemetry -->
+    <!-- Stage 1: Device Connection & Cartridge Audit -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -152,7 +252,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="HARDWARE &amp; CARTRIDGE TELEMETRY"
+            android:text="1. DEVICE CONNECTION &amp; CARTRIDGE AUDIT"
             android:textColor="@color/accent_secondary"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -218,7 +318,7 @@
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Card 2: Cartridge Backup & Export -->
+    <!-- Stage 2: SHA-256 Verified ROM & Save Dump -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -237,7 +337,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="ROM &amp; SAVE DUMP (SHA-256 VERIFIED EXPORT)"
+            android:text="2. ROM &amp; SAVE DUMP (SHA-256 EXPORT)"
             android:textColor="@color/accent_secondary"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -246,7 +346,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Exports directly to Downloads/PicoAuroxCartCFW with .sha256 sidecar."
+            android:text="Saves to Downloads/PicoAuroxCartCFW with a matching .sha256 checksum sidecar."
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -299,7 +399,7 @@
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Card 3: Firmware Management (BOOTSEL) -->
+    <!-- Stage 3: Guarded Cartridge Flash (/WE GPIO 18) -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -318,73 +418,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="RP2040 FIRMWARE &amp; FACTORY REVERT (NO-CART)"
-            android:textColor="@color/accent_secondary"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnFlashCustomBootsel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Flash custom_dumper.uf2 (BOOTSEL USB)" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-          <com.google.android.material.button.MaterialButton
-              android:id="@+id/btnImportFactoryUf2"
-              style="@style/Widget.Material3.Button.OutlinedButton"
-              android:layout_width="0dp"
-              android:layout_height="wrap_content"
-              android:layout_marginEnd="6dp"
-              android:layout_weight="1"
-              android:text="Import Factory .uf2" />
-
-          <com.google.android.material.button.MaterialButton
-              android:id="@+id/btnFlashFactoryBootsel"
-              style="@style/Widget.Material3.Button.TonalButton"
-              android:layout_width="0dp"
-              android:layout_height="wrap_content"
-              android:layout_marginStart="6dp"
-              android:layout_weight="1"
-              android:text="Restore Factory" />
-        </LinearLayout>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnRebootBootsel"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Software Reboot to BOOTSEL (0x7F)" />
-      </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
-
-    <!-- Card 4: Hardware Write-Lock Guard -->
-    <com.google.android.material.card.MaterialCardView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        app:cardBackgroundColor="@color/bg_card"
-        app:cardCornerRadius="14dp"
-        app:strokeColor="@color/stroke_subtle"
-        app:strokeWidth="1dp">
-
-      <LinearLayout
-          android:layout_width="match_parent"
-          android:layout_height="wrap_content"
-          android:orientation="vertical"
-          android:padding="14dp">
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="HARDWARE /WE WRITE-LOCK GATE (GPIO 18)"
+            android:text="3. GUARDED CARTRIDGE FLASH (/WE GPIO 18)"
             android:textColor="@color/status_warn_fg"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -402,7 +436,7 @@
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:text="Step 1: Verify Backup &amp; Confirm Write" />
 
         <LinearLayout
@@ -429,6 +463,12 @@
               android:layout_weight="1"
               android:text="Lock /WE Safe" />
         </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="12dp"
+            android:background="@color/stroke_subtle" />
 
         <TextView
             android:id="@+id/txtSelectedRom"
@@ -502,7 +542,7 @@
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Card 5: Diagnostics Log Console -->
+    <!-- Stage 4: Diagnostics & Protocol Log -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -529,7 +569,7 @@
               android:layout_width="0dp"
               android:layout_height="wrap_content"
               android:layout_weight="1"
-              android:text="DIAGNOSTICS &amp; PROTOCOL LOG"
+              android:text="4. DIAGNOSTICS &amp; PROTOCOL LOG"
               android:textColor="@color/accent_secondary"
               android:textSize="11sp"
               android:textStyle="bold" />

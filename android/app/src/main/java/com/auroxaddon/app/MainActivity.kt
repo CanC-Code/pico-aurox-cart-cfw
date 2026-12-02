@@ -278,6 +278,7 @@ class MainActivity : AppCompatActivity() {
     badgeShizuku = findViewById(R.id.badgeShizuku)
     badgeWriteLock = findViewById(R.id.badgeWriteLock)
     cardProgress = findViewById(R.id.cardProgress)
+    panelFirmwareSettings = findViewById(R.id.panelFirmwareSettings)
     txtProgressTitle = findViewById(R.id.txtProgressTitle)
     txtProgressDetail = findViewById(R.id.txtProgressDetail)
     progressBar = findViewById(R.id.progressBar)
@@ -348,6 +349,13 @@ class MainActivity : AppCompatActivity() {
       lastActionText = "Operation cancelled by user"
       appendLog(lastActionText)
       updateBadgesAndTelemetry()
+    }
+
+    val btnToggleSettings = findViewById<MaterialButton>(R.id.btnToggleSettings)
+    btnToggleSettings.setOnClickListener {
+      val open = panelFirmwareSettings.visibility != View.VISIBLE
+      panelFirmwareSettings.visibility = if (open) View.VISIBLE else View.GONE
+      btnToggleSettings.text = if (open) "Hide Settings" else "Firmware Settings"
     }
 
     findViewById<MaterialButton>(R.id.btnRefresh).setOnClickListener {
