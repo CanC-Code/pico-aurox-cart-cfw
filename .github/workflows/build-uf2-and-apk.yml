@@ -52,7 +52,7 @@ jobs:
             test -n "$UF2_FOUND"
             cp "$UF2_FOUND" "$GITHUB_WORKSPACE/artifacts/custom_dumper.uf2"
           else
-            python3 - <<'PY'
+            python3 - <<'PY' "$FACTORY_UF2_FOUND"
           import os
           import struct
           from pathlib import Path
@@ -217,7 +217,8 @@ jobs:
           from pathlib import Path
           import sys
 
-          uf2_path = Path(sys.argv[1])
+            assert len(sys.argv) > 1 and sys.argv[1], "Missing UF2 path argument"
+            uf2_path = Path(sys.argv[1])
           data = uf2_path.read_bytes()
           assert len(data) >= 512 and len(data) % 512 == 0, f"Bad UF2 byte length: {len(data)}"
           total_blocks = len(data) // 512
@@ -231,7 +232,6 @@ jobs:
               assert blk_total == total_blocks
           print(f"Verified factory UF2: {uf2_path} ({total_blocks} blocks, {len(data)} bytes)")
           PY
-          "$FACTORY_UF2_FOUND"
 
           mkdir -p "$GITHUB_WORKSPACE/android/app/src/main/assets" "$GITHUB_WORKSPACE/artifacts"
           cp "$FACTORY_UF2_FOUND" "$GITHUB_WORKSPACE/android/app/src/main/assets/factory_aurox.uf2"
