@@ -122,11 +122,12 @@ jobs:
                       if str(inc_root) not in bsp_dirs:
                           bsp_dirs.append(str(inc_root))
 
+          cmake_proj = "$" + "{PROJECT}"
           extra_cmake = []
           if bsp_dirs:
               joined_dirs = " ".join(f'"{d}"' for d in bsp_dirs)
-              extra_cmake.append(f'target_include_directories(${PROJECT} PRIVATE {joined_dirs})')
-          extra_cmake.append('target_compile_options(${PROJECT} PRIVATE -Wno-sign-conversion)')
+              extra_cmake.append(f'target_include_directories({cmake_proj} PRIVATE {joined_dirs})')
+          extra_cmake.append(f'target_compile_options({cmake_proj} PRIVATE -Wno-sign-conversion)')
           cm_text = cm_text + "\n" + "\n".join(extra_cmake) + "\n"
           cm.write_text(cm_text, encoding="utf-8")
 
