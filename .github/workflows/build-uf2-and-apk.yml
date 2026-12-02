@@ -124,34 +124,48 @@ jobs:
           lines = ninja_file.read_text(encoding="utf-8").splitlines(keepends=True)
 
           out = []
-          seen_dis = False
+          seen_dis_block = False
           i = 0
           while i < len(lines):
               line = lines[i]
               if line.startswith("build ") and ":" in line:
-                  lhs = line.split(":", 1)[0]
-                  tokens = lhs[len("build "):].split()
-                  has_dis = any(t == "N64xCartDumper.dis" or t.endswith("/N64xCartDumper.dis") for t in tokens)
-                  if has_dis:
-                      block = [line]
-                      i += 1
-                      while i < len(lines) and (lines[i].startswith("  ") or lines[i].strip() == ""):
-                          block.append(lines[i])
-                          if lines[i].strip() == "":
-                              i += 1
-                              break
+                  lhs, rhs = line.split(":", 1)
+                  prefix = "build "
+                  raw_tokens = lhs[len(prefix):].split()
+                  seen_tokens = set()
+                  dedup_tokens = []
+                  has_dis_token = False
+                  for tok in raw_tokens:
+                      if tok == "N64xCartDumper.dis" or tok.endswith("/N64xCartDumper.dis"):
+                          has_dis_token = True
+                      if tok in seen_tokens:
+                          continue
+                      seen_tokens.add(tok)
+                      dedup_tokens.append(tok)
+
+                  block = [prefix + " ".join(dedup_tokens) + ":" + rhs]
+                  i += 1
+                  while i < len(lines) and (lines[i].startswith("  ") or lines[i].strip() == ""):
+                      block.append(lines[i])
+                      if lines[i].strip() == "":
                           i += 1
-                      if not seen_dis:
-                          seen_dis = True
-                          print("Kept first Ninja .dis rule:", line.strip())
+                          break
+                      i += 1
+
+                  if has_dis_token:
+                      if not seen_dis_block:
+                          seen_dis_block = True
                           out.extend(block)
                       else:
-                          print("Dropped duplicate Ninja .dis rule:", line.strip())
-                      continue
+                          print("Dropped duplicate Ninja .dis build block")
+                  else:
+                      out.extend(block)
+                  continue
               out.append(line)
               i += 1
 
           ninja_file.write_text("".join(out), encoding="utf-8")
+          print("Deduplicated output tokens and .dis blocks in build.ninja")
           PY
 
           cmake --build "$FACTORY_BUILD" --parallel
