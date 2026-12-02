@@ -728,6 +728,13 @@ class MainActivity : AppCompatActivity() {
       updateBadgesAndTelemetry()
       return
     }
+    val validSaveSizes = setOf(512, 2048, 32768, 131072)
+    if (img.size !in validSaveSizes) {
+      lastActionText = "Save flash blocked: unexpected size ${img.size}B (expected 512/2048/32768/131072B)"
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+      return
+    }
     if (!weArmed || !WriteGuardManager.canArmWrite(twoStepConfirmed, verifiedBackup, cartIdentified, headerCrc32)) {
       lastActionText = "Save flash blocked: requires verified backup + Step 1 confirm + identified cart + /WE ARMED"
       appendLog(lastActionText)
