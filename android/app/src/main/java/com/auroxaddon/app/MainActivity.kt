@@ -77,6 +77,9 @@ class MainActivity : AppCompatActivity() {
   private var selectedRomBytesData: ByteArray? = null
   private var selectedRomLabel: String = "NONE"
   private lateinit var txtSelectedRom: TextView
+  private var selectedSaveBytesData: ByteArray? = null
+  private var selectedSaveLabel: String = "NONE"
+  private lateinit var txtSelectedSave: TextView
   private var lastActionText: String = "Initializing"
   private var activeJob: Job? = null
 
@@ -171,6 +174,30 @@ class MainActivity : AppCompatActivity() {
     return "$fmt,$alignNote"
   }
 
+  private val selectSaveImageLauncher = registerForActivityResult(
+    ActivityResultContracts.OpenDocument()
+  ) { uri: Uri? ->
+    if (uri == null) return@registerForActivityResult
+    lifecycleScope.launch {
+      val loaded = withContext(Dispatchers.IO) {
+        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        if (bytes == null || bytes.isEmpty()) null
+        else Pair(uri.lastPathSegment ?: "save_data.sra", bytes)
+      }
+      if (loaded != null) {
+        selectedSaveLabel = loaded.first
+        selectedSaveBytesData = loaded.second
+        val shaPrefix = WriteGuardManager.sha256Hex(loaded.second).take(10)
+        txtSelectedSave.text = "Save File : ${loaded.first} (${loaded.second.size}B, $shaPrefix)"
+        lastActionText = "Loaded save image ${loaded.first} (${loaded.second.size}B)"
+      } else {
+        lastActionText = "Selected save image is empty or unreadable"
+      }
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+    }
+  }
+
   private val selectRomImageLauncher = registerForActivityResult(
     ActivityResultContracts.OpenDocument()
   ) { uri: Uri? ->
@@ -259,6 +286,7 @@ class MainActivity : AppCompatActivity() {
     txtEventLog = findViewById(R.id.txtEventLog)
     spinnerRomSize = findViewById(R.id.spinnerRomSize)
     txtSelectedRom = findViewById(R.id.txtSelectedRom)
+    txtSelectedSave = findViewById(R.id.txtSelectedSave)
 
     setupSpinner()
     setupButtons()
@@ -460,6 +488,14 @@ class MainActivity : AppCompatActivity() {
 
     findViewById<MaterialButton>(R.id.btnFlashCartridge).setOnClickListener {
       startCartridgeFlashJob()
+    }
+
+    findViewById<MaterialButton>(R.id.btnSelectSaveImage).setOnClickListener {
+      selectSaveImageLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+    }
+
+    findViewById<MaterialButton>(R.id.btnFlashSave).setOnClickListener {
+      startSaveFlashJob()
     }
 
     findViewById<MaterialButton>(R.id.btnCopyLog).setOnClickListener {
@@ -681,6 +717,68 @@ class MainActivity : AppCompatActivity() {
         Pair(out, "N64-LE->Z64-BE")
       }
       else -> Pair(bytes, "RAW")
+    }
+  }
+
+  private fun startSaveFlashJob() {
+    val img = selectedSaveBytesData
+    if (img == null || img.isEmpty()) {
+      lastActionText = "Save flash blocked: select a save image first"
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+      return
+    }
+    if (!weArmed || !WriteGuardManager.canArmWrite(twoStepConfirmed, verifiedBackup, cartIdentified, headerCrc32)) {
+      lastActionText = "Save flash blocked: requires verified backup + Step 1 confirm + identified cart + /WE ARMED"
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+      return
+    }
+    activeJob?.cancel()
+    activeJob = lifecycleScope.launch {
+      val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
+      val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+      if (pfd == null) {
+        weArmed = false
+        lastActionText = "Save flash blocked: no active vendor USB device; /WE locked"
+        appendLog(lastActionText)
+        updateBadgesAndTelemetry()
+        return@launch
+      }
+
+      cardProgress.visibility = View.VISIBLE
+      txtProgressTitle.text = "Flashing Save $selectedSaveLabel"
+      progressBar.progress = 0
+      txtProgressDetail.text = "0 / ${img.size} bytes (0%)"
+
+      val res = withContext(Dispatchers.IO) {
+        pfd.use { descriptor ->
+          UsbSessionManager.flashImageWithVerification(
+            fd = descriptor.fd,
+            region = 1,
+            imageBytes = img,
+            startSeq = nextSeq(),
+            isCancelled = { !coroutineContext[Job]?.isActive!! },
+            onProgress = { done, total ->
+              runOnUiThread {
+                val pct = ((done * 100L) / total).toInt()
+                progressBar.progress = ((done * 1000L) / total).toInt()
+                txtProgressDetail.text = "$done / $total bytes ($pct%)"
+              }
+            }
+          )
+        }
+      }
+
+      weArmed = false
+      twoStepConfirmed = false
+      cardProgress.visibility = View.GONE
+      lastActionText = res.fold(
+        onSuccess = { written -> "Flashed & verified $written save bytes ($selectedSaveLabel); /WE locked" },
+        onFailure = { err -> "Save flash aborted: ${err.message} (/WE locked)" }
+      )
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
     }
   }
 
