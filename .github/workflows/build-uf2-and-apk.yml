@@ -91,6 +91,23 @@ jobs:
           rm -rf "$FACTORY_SRC" "$FACTORY_BUILD"
           git clone --depth=1 --branch main https://github.com/Auroxin/N64xCart-Dumper.git "$FACTORY_SRC"
 
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          cm = Path(os.environ["FACTORY_SRC"]) / "firmware" / "N64xCartDumper" / "CMakeLists.txt"
+          lines = cm.read_text(encoding="utf-8").splitlines(keepends=True)
+          seen_extra = False
+          filtered = []
+          for line in lines:
+              if "pico_add_extra_outputs(" in line:
+                  if seen_extra:
+                      continue
+                  seen_extra = True
+              filtered.append(line)
+          cm.write_text("".join(filtered), encoding="utf-8")
+          PY
+
           cmake -S "$FACTORY_SRC/firmware/N64xCartDumper" \
                 -B "$FACTORY_BUILD" \
                 -G Ninja \
