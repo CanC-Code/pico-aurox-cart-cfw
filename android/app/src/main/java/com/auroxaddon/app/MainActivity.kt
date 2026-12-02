@@ -57,6 +57,7 @@ class MainActivity : AppCompatActivity() {
   private lateinit var badgeShizuku: TextView
   private lateinit var badgeWriteLock: TextView
   private lateinit var cardProgress: MaterialCardView
+  private lateinit var panelFirmwareSettings: MaterialCardView
   private lateinit var txtProgressTitle: TextView
   private lateinit var txtProgressDetail: TextView
   private lateinit var progressBar: LinearProgressIndicator
