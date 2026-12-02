@@ -19,6 +19,7 @@ import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Spinner
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -58,6 +59,11 @@ class MainActivity : AppCompatActivity() {
   private lateinit var badgeWriteLock: TextView
   private lateinit var cardProgress: MaterialCardView
   private lateinit var panelFirmwareSettings: MaterialCardView
+  private lateinit var panelUsageGuide: MaterialCardView
+  private lateinit var imgCartHero: ImageView
+  private lateinit var txtCartHeroTitle: TextView
+  private lateinit var txtCartHeroSubtitle: TextView
+  private lateinit var txtNextStepHint: TextView
   private lateinit var txtProgressTitle: TextView
   private lateinit var txtProgressDetail: TextView
   private lateinit var progressBar: LinearProgressIndicator
@@ -264,6 +270,11 @@ class MainActivity : AppCompatActivity() {
     badgeWriteLock = findViewById(R.id.badgeWriteLock)
     cardProgress = findViewById(R.id.cardProgress)
     panelFirmwareSettings = findViewById(R.id.panelFirmwareSettings)
+    panelUsageGuide = findViewById(R.id.panelUsageGuide)
+    imgCartHero = findViewById(R.id.imgCartHero)
+    txtCartHeroTitle = findViewById(R.id.txtCartHeroTitle)
+    txtCartHeroSubtitle = findViewById(R.id.txtCartHeroSubtitle)
+    txtNextStepHint = findViewById(R.id.txtNextStepHint)
     txtProgressTitle = findViewById(R.id.txtProgressTitle)
     txtProgressDetail = findViewById(R.id.txtProgressDetail)
     progressBar = findViewById(R.id.progressBar)
@@ -339,6 +350,17 @@ class MainActivity : AppCompatActivity() {
       lastActionText = "Operation cancelled by user"
       appendLog(lastActionText)
       updateBadgesAndTelemetry()
+    }
+
+    val btnToggleGuide = findViewById<MaterialButton>(R.id.btnToggleGuide)
+    btnToggleGuide.setOnClickListener {
+      val show = panelUsageGuide.visibility != View.VISIBLE
+      panelUsageGuide.visibility = if (show) View.VISIBLE else View.GONE
+      if (show) {
+        panelFirmwareSettings.visibility = View.GONE
+        findViewById<MaterialButton>(R.id.btnToggleSettings).text = "Firmware"
+      }
+      btnToggleGuide.text = if (show) "Close" else "? Guide"
     }
 
     val btnToggleSettings = findViewById<MaterialButton>(R.id.btnToggleSettings)
@@ -1015,6 +1037,48 @@ class MainActivity : AppCompatActivity() {
     }
     txtTileBackup.text = if (lastVerifiedDumpName == "NONE") "None" else lastVerifiedDumpName
     txtLastAction.text = lastActionText
+
+    when {
+      weArmed -> {
+        imgCartHero.alpha = 1.0f
+        txtCartHeroTitle.text = "N64 Cart · /WE ARMED (Write Mode)"
+        txtCartHeroSubtitle.text = "GPIO 18 write enable is active. Flash your ROM or save image, then tap Lock /WE Safe."
+        txtNextStepHint.text = "Next: Tap Flash Cart or Flash Save, then immediately Lock /WE Safe."
+      }
+      cartIdentified -> {
+        imgCartHero.alpha = 1.0f
+        val crcHex = Integer.toHexString(headerCrc32).uppercase(Locale.US)
+        txtCartHeroTitle.text = "N64 Game Pak Audited (0x$crcHex)"
+        txtCartHeroSubtitle.text = "Cartridge header verified over Auroxin v2.1 bus. Ready for SHA-256 ROM or save backup."
+        txtNextStepHint.text = if (verifiedBackup == null) {
+          "Next: Choose ROM Size below and tap Dump ROM to create a verified backup."
+        } else {
+          "Backup verified ($lastVerifiedDumpName). Ready for additional dumps or Step 1 write unlock."
+        }
+      }
+      vendorCount > 0 -> {
+        imgCartHero.alpha = 0.9f
+        txtCartHeroTitle.text = "Auroxin CFW Reader Online"
+        txtCartHeroSubtitle.text = "RP2040 custom firmware detected. Seat an N64 cartridge and run Query Device or Verify Cart."
+        txtNextStepHint.text = "Next: Tap Query Device or Verify Cart to audit the inserted N64 cartridge."
+      }
+      bootselCount > 0 -> {
+        imgCartHero.alpha = 0.75f
+        txtCartHeroTitle.text = "RP2040 BOOTSEL Mode Detected"
+        txtCartHeroSubtitle.text = "Ensure no N64 cartridge is inserted, then open Firmware to flash CFW or Restore Factory."
+        txtNextStepHint.text = "Next: Tap Firmware at top-right → Flash CFW (with no cartridge inserted)."
+      }
+      else -> {
+        imgCartHero.alpha = 0.55f
+        txtCartHeroTitle.text = "Awaiting Auroxin Reader"
+        txtCartHeroSubtitle.text = "Insert an N64 Game Pak into the Auroxin slot, plug in USB OTG, and tap Refresh USB."
+        txtNextStepHint.text = if (!shizukuBound) {
+          "Next: Start Shizuku and grant permission, then connect the Pico via USB OTG."
+        } else {
+          "Next: Connect the Auroxin Pico reader via USB OTG and tap Refresh USB."
+        }
+      }
+    }
 
     statusText.text = buildString {
       append("USB OTG Nodes : ${nodes.size} total (CFW=$vendorCount, BOOTSEL=$bootselCount)\n")

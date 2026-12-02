@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="112dp"
+    android:height="78dp"
+    android:viewportWidth="112"
+    android:viewportHeight="78">
+
+  <!-- Outer N64 Cartridge Shell -->
+  <path
+      android:fillColor="#262D3D"
+      android:strokeColor="#4B5878"
+      android:strokeWidth="1.5"
+      android:pathData="M14,10 C14,6.7 16.7,4 20,4 L92,4 C95.3,4 98,6.7 98,10 L98,54 L92,54 L92,58 L20,58 L20,54 L14,54 Z" />
+
+  <!-- Top Grip Ridges (Left & Right) -->
+  <path
+      android:fillColor="#1B212E"
+      android:pathData="M18,9 L28,9 L28,12 L18,12 Z M18,15 L28,15 L28,18 L18,18 Z M84,9 L94,9 L94,12 L84,12 Z M84,15 L94,15 L94,18 L84,18 Z" />
+
+  <!-- Cartridge Front Label Recess -->
+  <path
+      android:fillColor="#141923"
+      android:strokeColor="#38BDF8"
+      android:strokeWidth="1"
+      android:pathData="M32,10 L80,10 C81.7,10 83,11.3 83,13 L83,44 C83,45.7 81.7,47 80,47 L32,47 C30.3,47 29,45.7 29,44 L29,13 C29,11.3 30.3,10 32,10 Z" />
+
+  <!-- N64 Label Accent Bar -->
+  <path
+      android:fillColor="#7C9EFF"
+      android:pathData="M33,14 L79,14 L79,18 L33,18 Z" />
+
+  <!-- Label Title & Checksum Lines -->
+  <path
+      android:fillColor="#475569"
+      android:pathData="M33,23 L68,23 L68,26 L33,26 Z M33,29 L60,29 L60,32 L33,32 Z" />
+
+  <!-- Verified Shield / Status Dot on Label -->
+  <path
+      android:fillColor="#4ADE80"
+      android:pathData="M72,36 A4,4 0 1,1 72,44 A4,4 0 1,1 72,36 Z" />
+
+  <!-- Exposed 50-Pin PCB Edge Connector -->
+  <path
+      android:fillColor="#1E3A2F"
+      android:strokeColor="#2E5A49"
+      android:strokeWidth="1"
+      android:pathData="M24,58 L88,58 L88,66 L24,66 Z" />
+
+  <!-- Gold Edge Connector Contacts -->
+  <path
+      android:fillColor="#FBBF24"
+      android:pathData="M28,60 L30,60 L30,65 L28,65 Z M33,60 L35,60 L35,65 L33,65 Z M38,60 L40,60 L40,65 L38,65 Z M43,60 L45,60 L45,65 L43,65 Z M48,60 L50,60 L50,65 L48,65 Z M53,60 L55,60 L55,65 L53,65 Z M58,60 L60,60 L60,65 L58,65 Z M63,60 L65,60 L65,65 L63,65 Z M68,60 L70,60 L70,65 L68,65 Z M73,60 L75,60 L75,65 L73,65 Z M78,60 L80,60 L80,65 L78,65 Z M83,60 L85,60 L85,65 L83,65 Z" />
+
+  <!-- Auroxin v2.1 Reader Slot Base -->
+  <path
+      android:fillColor="#0F131C"
+      android:strokeColor="#38BDF8"
+      android:strokeWidth="1.2"
+      android:pathData="M10,66 L102,66 C104.2,66 106,67.8 106,70 L106,74 L6,74 L6,70 C6,67.8 7.8,66 10,66 Z" />
+</vector>

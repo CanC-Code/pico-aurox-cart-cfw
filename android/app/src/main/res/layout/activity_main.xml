@@ -12,7 +12,7 @@
       android:orientation="vertical"
       android:padding="16dp">
 
-    <!-- Top Header & Firmware Drawer Toggle -->
+    <!-- Top Header & Quick-Action Drawers (? Guide + Firmware) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -32,7 +32,7 @@
             android:maxLines="1"
             android:text="Pico Aurox Cart CFW"
             android:textColor="@color/text_primary"
-            android:textSize="20sp"
+            android:textSize="19.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -43,21 +43,39 @@
             android:maxLines="1"
             android:text="Auroxin v2.1 N64 Auditor, Dumper &amp; Flasher"
             android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
+            android:textSize="11.5sp" />
       </LinearLayout>
+
+      <com.google.android.material.button.MaterialButton
+          android:id="@+id/btnToggleGuide"
+          style="@style/Widget.Material3.Button.OutlinedButton"
+          android:layout_width="wrap_content"
+          android:layout_height="36dp"
+          android:layout_marginStart="6dp"
+          android:insetTop="0dp"
+          android:insetBottom="0dp"
+          android:maxLines="1"
+          android:minWidth="0dp"
+          android:paddingHorizontal="10dp"
+          android:text="? Guide"
+          android:textColor="@color/accent_secondary"
+          android:textSize="11.5sp"
+          app:cornerRadius="10dp"
+          app:strokeColor="@color/stroke_subtle" />
 
       <com.google.android.material.button.MaterialButton
           android:id="@+id/btnToggleSettings"
           style="@style/Widget.Material3.Button.TonalButton"
           android:layout_width="wrap_content"
-          android:layout_height="38dp"
-          android:layout_marginStart="10dp"
+          android:layout_height="36dp"
+          android:layout_marginStart="6dp"
           android:insetTop="0dp"
           android:insetBottom="0dp"
           android:maxLines="1"
-          android:paddingHorizontal="14dp"
+          android:minWidth="0dp"
+          android:paddingHorizontal="12dp"
           android:text="Firmware"
-          android:textSize="12sp"
+          android:textSize="11.5sp"
           app:cornerRadius="10dp" />
     </LinearLayout>
 
@@ -100,6 +118,49 @@
           android:textSize="11sp"
           android:textStyle="bold" />
     </LinearLayout>
+
+    <!-- Collapsible Quick-Start & Safety Guide Drawer -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/panelUsageGuide"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="@color/bg_card_elevated"
+        app:cardCornerRadius="14dp"
+        app:strokeColor="@color/accent_secondary"
+        app:strokeWidth="1dp">
+
+      <LinearLayout
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:orientation="vertical"
+          android:padding="14dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="HOW TO USE · AUROXIN v2.1 WORKFLOW"
+            android:textColor="@color/accent_secondary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingExtra="3dp"
+            android:text="1. Flash Pico Firmware (No Cart): Remove any N64 cartridge, hold BOOTSEL on the Pico while connecting USB, then tap Firmware → Flash CFW. Use Restore Factory anytime to revert to stock Auroxin v2.1.
+
+2. Audit Cartridge: Seat the N64 Game Pak firmly into the Auroxin slot, connect USB OTG, and tap Query Device + Verify Cart to inspect the 4 KB header and CRC32.
+
+3. Dump ROM &amp; Save: Select the cartridge size (e.g. 8 MB for Super Mario 64, 32 MB for Zelda OoT/MM) and tap Dump ROM or Dump Save. Files save to Downloads/PicoAuroxCartCFW with a .sha256 checksum.
+
+4. Flash Repro / Save (/WE Guard): Writing requires a verified backup first, followed by Step 1 · Verify Backup &amp; Confirm and Step 2 · Arm /WE (GPIO 18)."
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+      </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 
     <!-- Collapsible Firmware Drawer (Bundled CFW & Factory UF2) -->
     <com.google.android.material.card.MaterialCardView
@@ -257,7 +318,7 @@
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Stage 1: Device & Cartridge Overview -->
+    <!-- Stage 1: N64 Cartridge Visual & Hardware Status -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -281,11 +342,59 @@
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <!-- Row 1 of Telemetry Tiles -->
+        <!-- N64 Cartridge & Auroxin Reader Visual Banner -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
+            android:background="@drawable/bg_stat_tile"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="10dp">
+
+          <ImageView
+              android:id="@+id/imgCartHero"
+              android:layout_width="86dp"
+              android:layout_height="60dp"
+              android:alpha="0.65"
+              android:contentDescription="N64 Cartridge in Auroxin Reader"
+              android:src="@drawable/ic_n64_cart_hero" />
+
+          <LinearLayout
+              android:layout_width="0dp"
+              android:layout_height="wrap_content"
+              android:layout_marginStart="12dp"
+              android:layout_weight="1"
+              android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/txtCartHeroTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Awaiting Auroxin Reader"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtCartHeroSubtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:lineSpacingExtra="2dp"
+                android:text="Insert an N64 Game Pak into the Auroxin slot, plug in USB OTG, and tap Refresh USB."
+                android:textColor="@color/text_secondary"
+                android:textSize="11.5sp" />
+          </LinearLayout>
+        </LinearLayout>
+
+        <!-- Row 1 of Telemetry Tiles -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
           <LinearLayout
@@ -417,20 +526,33 @@
           </LinearLayout>
         </LinearLayout>
 
+        <!-- Smart Next-Step Guidance Banner -->
+        <TextView
+            android:id="@+id/txtNextStepHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_guide_banner"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp"
+            android:text="Next: Connect the Pico reader via USB OTG, then tap Refresh USB."
+            android:textColor="@color/accent_secondary"
+            android:textSize="12sp" />
+
         <!-- Compact Last Action Bar -->
         <TextView
             android:id="@+id/txtLastAction"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="6dp"
             android:background="@drawable/bg_stat_tile"
             android:ellipsize="end"
             android:maxLines="1"
             android:paddingHorizontal="10dp"
-            android:paddingVertical="7dp"
+            android:paddingVertical="6dp"
             android:text="Ready"
             android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
+            android:textSize="11.5sp" />
 
         <!-- Hidden legacy summary mirror -->
         <TextView
@@ -507,6 +629,14 @@
               android:textSize="12.5sp"
               app:cornerRadius="10dp" />
         </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Verify Cart audits header &amp; CIC integrity · Probe Flash detects repro flash chip IDs."
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
@@ -538,7 +668,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Exports to Downloads/PicoAuroxCartCFW with a .sha256 sidecar."
+            android:text="Read-only backup to Downloads/PicoAuroxCartCFW with a matching .sha256 sidecar."
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -631,7 +761,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Requires verified SHA-256 backup, audited cartridge CRC32, and 2-step /WE unlock."
+            android:text="For flashable repro carts &amp; saves. Requires a verified SHA-256 backup + audited CRC32 + 2-step /WE unlock."
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
