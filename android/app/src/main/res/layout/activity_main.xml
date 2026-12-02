@@ -12,7 +12,7 @@
       android:orientation="vertical"
       android:padding="16dp">
 
-    <!-- Top Header & Firmware Settings Toggle -->
+    <!-- Top Header & Firmware Drawer Toggle -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -28,31 +28,40 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="Pico Aurox Cart CFW"
             android:textColor="@color/text_primary"
-            android:textSize="22sp"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Auroxin v2.1 N64 Auditor, Dumper &amp; /WE-Gated Flasher"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Auroxin v2.1 N64 Auditor, Dumper &amp; Flasher"
             android:textColor="@color/text_secondary"
-            android:textSize="12.5sp" />
+            android:textSize="12sp" />
       </LinearLayout>
 
       <com.google.android.material.button.MaterialButton
           android:id="@+id/btnToggleSettings"
           style="@style/Widget.Material3.Button.TonalButton"
           android:layout_width="wrap_content"
-          android:layout_height="40dp"
-          android:layout_marginStart="8dp"
-          android:text="Firmware Settings"
-          android:textSize="12sp" />
+          android:layout_height="38dp"
+          android:layout_marginStart="10dp"
+          android:insetTop="0dp"
+          android:insetBottom="0dp"
+          android:maxLines="1"
+          android:paddingHorizontal="14dp"
+          android:text="Firmware"
+          android:textSize="12sp"
+          app:cornerRadius="10dp" />
     </LinearLayout>
 
-    <!-- Live Pill Badges -->
+    <!-- Live Status Pills -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -67,6 +76,7 @@
           android:layout_weight="1"
           android:background="@drawable/bg_pill_warn"
           android:gravity="center"
+          android:maxLines="1"
           android:paddingHorizontal="8dp"
           android:paddingVertical="7dp"
           android:text="SHIZUKU: CHECKING"
@@ -82,6 +92,7 @@
           android:layout_weight="1"
           android:background="@drawable/bg_pill_ok"
           android:gravity="center"
+          android:maxLines="1"
           android:paddingHorizontal="8dp"
           android:paddingVertical="7dp"
           android:text="/WE: LOCKED SAFE"
@@ -90,7 +101,7 @@
           android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Collapsible Firmware Settings Panel (No-Cart Maintenance & BOOTSEL) -->
+    <!-- Collapsible Firmware Drawer (Bundled CFW & Factory UF2) -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/panelFirmwareSettings"
         android:layout_width="match_parent"
@@ -111,7 +122,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="FIRMWARE SETTINGS (RP2040 BOOTSEL · NO CART)"
+            android:text="RP2040 FIRMWARE (BOOTSEL · REMOVE CART FIRST)"
             android:textColor="@color/accent_primary"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -120,49 +131,59 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Remove cartridge before flashing UF2 images. Use BOOTSEL mode for CFW or factory revert."
+            android:text="Both custom CFW and original Auroxin v2.1 factory firmware are bundled in this app."
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnFlashCustomBootsel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Flash custom_dumper.uf2 (BOOTSEL USB)" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
           <com.google.android.material.button.MaterialButton
-              android:id="@+id/btnImportFactoryUf2"
-              style="@style/Widget.Material3.Button.OutlinedButton"
+              android:id="@+id/btnFlashCustomBootsel"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="44dp"
               android:layout_marginEnd="6dp"
               android:layout_weight="1"
-              android:text="Import Factory .uf2" />
+              android:ellipsize="end"
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Flash CFW"
+              android:textSize="13sp"
+              app:cornerRadius="10dp" />
 
           <com.google.android.material.button.MaterialButton
               android:id="@+id/btnFlashFactoryBootsel"
               style="@style/Widget.Material3.Button.TonalButton"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="44dp"
               android:layout_marginStart="6dp"
               android:layout_weight="1"
-              android:text="Restore Factory" />
+              android:ellipsize="end"
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Restore Factory"
+              android:textSize="13sp"
+              app:cornerRadius="10dp" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnRebootBootsel"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Software Reboot to BOOTSEL (0x7F)" />
+            android:layout_height="42dp"
+            android:layout_marginTop="8dp"
+            android:ellipsize="end"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:maxLines="1"
+            android:text="Reboot Pico to BOOTSEL (0x7F)"
+            android:textSize="12.5sp"
+            app:cornerRadius="10dp" />
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
@@ -204,10 +225,13 @@
               android:id="@+id/btnCancelOp"
               style="@style/Widget.Material3.Button.OutlinedButton"
               android:layout_width="wrap_content"
-              android:layout_height="36dp"
+              android:layout_height="34dp"
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
               android:text="Cancel"
               android:textColor="@color/status_danger_fg"
               android:textSize="12sp"
+              app:cornerRadius="8dp"
               app:strokeColor="@color/status_danger_fg" />
         </LinearLayout>
 
@@ -233,7 +257,7 @@
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Stage 1: Device Connection & Cartridge Audit -->
+    <!-- Stage 1: Device & Cartridge Overview -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -252,20 +276,168 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="1. DEVICE CONNECTION &amp; CARTRIDGE AUDIT"
+            android:text="1 · HARDWARE &amp; CARTRIDGE STATUS"
             android:textColor="@color/accent_secondary"
             android:textSize="11sp"
             android:textStyle="bold" />
 
+        <!-- Row 1 of Telemetry Tiles -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+          <LinearLayout
+              android:layout_width="0dp"
+              android:layout_height="wrap_content"
+              android:layout_marginEnd="5dp"
+              android:layout_weight="1"
+              android:background="@drawable/bg_stat_tile"
+              android:orientation="vertical"
+              android:padding="10dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="USB OTG LINK"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtTileUsb"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="No Device"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+          </LinearLayout>
+
+          <LinearLayout
+              android:layout_width="0dp"
+              android:layout_height="wrap_content"
+              android:layout_marginStart="5dp"
+              android:layout_weight="1"
+              android:background="@drawable/bg_stat_tile"
+              android:orientation="vertical"
+              android:padding="10dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="CARTRIDGE ID"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtTileCart"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Not Audited"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+          </LinearLayout>
+        </LinearLayout>
+
+        <!-- Row 2 of Telemetry Tiles -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+          <LinearLayout
+              android:layout_width="0dp"
+              android:layout_height="wrap_content"
+              android:layout_marginEnd="5dp"
+              android:layout_weight="1"
+              android:background="@drawable/bg_stat_tile"
+              android:orientation="vertical"
+              android:padding="10dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="BUNDLED UF2"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtTileFirmware"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="CFW + Factory"
+                android:textColor="@color/status_ok_fg"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+          </LinearLayout>
+
+          <LinearLayout
+              android:layout_width="0dp"
+              android:layout_height="wrap_content"
+              android:layout_marginStart="5dp"
+              android:layout_weight="1"
+              android:background="@drawable/bg_stat_tile"
+              android:orientation="vertical"
+              android:padding="10dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="VERIFIED BACKUP"
+                android:textColor="@color/text_secondary"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtTileBackup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="None"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+          </LinearLayout>
+        </LinearLayout>
+
+        <!-- Compact Last Action Bar -->
+        <TextView
+            android:id="@+id/txtLastAction"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_stat_tile"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="7dp"
+            android:text="Ready"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <!-- Hidden legacy summary mirror -->
         <TextView
             android:id="@+id/statusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:fontFamily="monospace"
-            android:lineSpacingExtra="3dp"
-            android:textColor="@color/text_primary"
-            android:textSize="12.5sp" />
+            android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -277,43 +449,63 @@
               android:id="@+id/btnRefresh"
               style="@style/Widget.Material3.Button.TonalButton"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="44dp"
               android:layout_marginEnd="6dp"
               android:layout_weight="1"
-              android:text="Refresh USB" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Refresh USB"
+              android:textSize="13sp"
+              app:cornerRadius="10dp" />
 
           <com.google.android.material.button.MaterialButton
               android:id="@+id/btnQueryInfo"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="44dp"
               android:layout_marginStart="6dp"
               android:layout_weight="1"
-              android:text="Query Device" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Query Device"
+              android:textSize="13sp"
+              app:cornerRadius="10dp" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
           <com.google.android.material.button.MaterialButton
               android:id="@+id/btnVerifyCart"
               style="@style/Widget.Material3.Button.OutlinedButton"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="42dp"
               android:layout_marginEnd="6dp"
               android:layout_weight="1"
-              android:text="Verify Cart" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Verify Cart"
+              android:textSize="12.5sp"
+              app:cornerRadius="10dp" />
 
           <com.google.android.material.button.MaterialButton
               android:id="@+id/btnProbeFlash"
               style="@style/Widget.Material3.Button.OutlinedButton"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="42dp"
               android:layout_marginStart="6dp"
               android:layout_weight="1"
-              android:text="Probe CFI Flash" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Probe Flash"
+              android:textSize="12.5sp"
+              app:cornerRadius="10dp" />
         </LinearLayout>
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
@@ -337,7 +529,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="2. ROM &amp; SAVE DUMP (SHA-256 EXPORT)"
+            android:text="2 · ROM &amp; SAVE DUMP (SHA-256)"
             android:textColor="@color/accent_secondary"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -346,29 +538,31 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Saves to Downloads/PicoAuroxCartCFW with a matching .sha256 checksum sidecar."
+            android:text="Exports to Downloads/PicoAuroxCartCFW with a .sha256 sidecar."
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="44dp"
             android:layout_marginTop="10dp"
+            android:background="@drawable/bg_stat_tile"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp">
 
           <TextView
               android:layout_width="wrap_content"
               android:layout_height="wrap_content"
-              android:text="ROM Size:"
-              android:textColor="@color/text_primary"
-              android:textSize="13sp"
+              android:text="ROM Size"
+              android:textColor="@color/text_secondary"
+              android:textSize="12.5sp"
               android:textStyle="bold" />
 
           <Spinner
               android:id="@+id/spinnerRomSize"
               android:layout_width="0dp"
-              android:layout_height="42dp"
+              android:layout_height="match_parent"
               android:layout_marginStart="10dp"
               android:layout_weight="1" />
         </LinearLayout>
@@ -376,25 +570,35 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
           <com.google.android.material.button.MaterialButton
               android:id="@+id/btnDumpHeader"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="44dp"
               android:layout_marginEnd="6dp"
               android:layout_weight="1"
-              android:text="Dump ROM (.z64)" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Dump ROM"
+              android:textSize="13sp"
+              app:cornerRadius="10dp" />
 
           <com.google.android.material.button.MaterialButton
               android:id="@+id/btnDumpSave"
               style="@style/Widget.Material3.Button.TonalButton"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="44dp"
               android:layout_marginStart="6dp"
               android:layout_weight="1"
-              android:text="Dump Save (32KB)" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Dump Save"
+              android:textSize="13sp"
+              app:cornerRadius="10dp" />
         </LinearLayout>
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
@@ -418,7 +622,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="3. GUARDED CARTRIDGE FLASH (/WE GPIO 18)"
+            android:text="3 · GUARDED CARTRIDGE FLASH (/WE GPIO 18)"
             android:textColor="@color/status_warn_fg"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -427,7 +631,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Requires verified SHA-256 backup + identified cart CRC32 + 2-step confirmation."
+            android:text="Requires verified SHA-256 backup, audited cartridge CRC32, and 2-step /WE unlock."
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -435,33 +639,48 @@
             android:id="@+id/btnStageBackupAndConfirm"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="44dp"
             android:layout_marginTop="10dp"
-            android:text="Step 1: Verify Backup &amp; Confirm Write" />
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:maxLines="1"
+            android:text="Step 1 · Verify Backup &amp; Confirm"
+            android:textSize="13sp"
+            app:cornerRadius="10dp" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
           <com.google.android.material.button.MaterialButton
               android:id="@+id/btnArmWrite"
               style="@style/Widget.Material3.Button.OutlinedButton"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="42dp"
               android:layout_marginEnd="6dp"
               android:layout_weight="1"
-              android:text="Step 2: Arm /WE"
-              android:textColor="@color/status_warn_fg" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Step 2 · Arm /WE"
+              android:textColor="@color/status_warn_fg"
+              android:textSize="12.5sp"
+              app:cornerRadius="10dp" />
 
           <com.google.android.material.button.MaterialButton
               android:id="@+id/btnDisarmWrite"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="42dp"
               android:layout_marginStart="6dp"
               android:layout_weight="1"
-              android:text="Lock /WE Safe" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Lock /WE Safe"
+              android:textSize="12.5sp"
+              app:cornerRadius="10dp" />
         </LinearLayout>
 
         <View
@@ -475,8 +694,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
+            android:ellipsize="end"
             android:fontFamily="monospace"
-            android:text="ROM Image : NONE (.z64 / .bin)"
+            android:maxLines="1"
+            android:text="ROM : None selected (.z64 / .bin)"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -490,19 +711,29 @@
               android:id="@+id/btnSelectRomImage"
               style="@style/Widget.Material3.Button.OutlinedButton"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="42dp"
               android:layout_marginEnd="6dp"
               android:layout_weight="1"
-              android:text="Select ROM" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Select ROM"
+              android:textSize="12.5sp"
+              app:cornerRadius="10dp" />
 
           <com.google.android.material.button.MaterialButton
               android:id="@+id/btnFlashCartridge"
               style="@style/Widget.Material3.Button.TonalButton"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="42dp"
               android:layout_marginStart="6dp"
               android:layout_weight="1"
-              android:text="Flash Cart" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Flash Cart"
+              android:textSize="12.5sp"
+              app:cornerRadius="10dp" />
         </LinearLayout>
 
         <TextView
@@ -510,8 +741,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
+            android:ellipsize="end"
             android:fontFamily="monospace"
-            android:text="Save File : NONE (.sra / .eep / .fla)"
+            android:maxLines="1"
+            android:text="Save : None selected (.sra / .eep / .fla)"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -525,19 +758,29 @@
               android:id="@+id/btnSelectSaveImage"
               style="@style/Widget.Material3.Button.OutlinedButton"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="42dp"
               android:layout_marginEnd="6dp"
               android:layout_weight="1"
-              android:text="Select Save" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Select Save"
+              android:textSize="12.5sp"
+              app:cornerRadius="10dp" />
 
           <com.google.android.material.button.MaterialButton
               android:id="@+id/btnFlashSave"
               style="@style/Widget.Material3.Button.TonalButton"
               android:layout_width="0dp"
-              android:layout_height="wrap_content"
+              android:layout_height="42dp"
               android:layout_marginStart="6dp"
               android:layout_weight="1"
-              android:text="Flash Save" />
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
+              android:maxLines="1"
+              android:text="Flash Save"
+              android:textSize="12.5sp"
+              app:cornerRadius="10dp" />
         </LinearLayout>
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
@@ -569,7 +812,7 @@
               android:layout_width="0dp"
               android:layout_height="wrap_content"
               android:layout_weight="1"
-              android:text="4. DIAGNOSTICS &amp; PROTOCOL LOG"
+              android:text="4 · PROTOCOL &amp; DIAGNOSTIC LOG"
               android:textColor="@color/accent_secondary"
               android:textSize="11sp"
               android:textStyle="bold" />
@@ -578,7 +821,9 @@
               android:id="@+id/btnCopyLog"
               style="@style/Widget.Material3.Button.TextButton"
               android:layout_width="wrap_content"
-              android:layout_height="36dp"
+              android:layout_height="34dp"
+              android:insetTop="0dp"
+              android:insetBottom="0dp"
               android:text="Copy Log"
               android:textSize="12sp" />
         </LinearLayout>
@@ -587,12 +832,13 @@
             android:id="@+id/txtEventLog"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="@color/bg_canvas"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_log_console"
             android:fontFamily="monospace"
+            android:lineSpacingExtra="2dp"
             android:padding="10dp"
             android:textColor="@color/text_secondary"
-            android:textSize="11.5sp" />
+            android:textSize="11sp" />
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 

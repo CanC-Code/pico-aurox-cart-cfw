@@ -63,6 +63,11 @@ class MainActivity : AppCompatActivity() {
   private lateinit var progressBar: LinearProgressIndicator
   private lateinit var btnCancelOp: MaterialButton
   private lateinit var statusText: TextView
+  private lateinit var txtTileUsb: TextView
+  private lateinit var txtTileCart: TextView
+  private lateinit var txtTileFirmware: TextView
+  private lateinit var txtTileBackup: TextView
+  private lateinit var txtLastAction: TextView
   private lateinit var txtEventLog: TextView
   private lateinit var spinnerRomSize: Spinner
 
@@ -232,27 +237,6 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
-  private val importFactoryUf2Launcher = registerForActivityResult(
-    ActivityResultContracts.OpenDocument()
-  ) { uri: Uri? ->
-    if (uri == null) return@registerForActivityResult
-    lifecycleScope.launch {
-      val res = withContext(Dispatchers.IO) {
-        Uf2AssetManager.importUf2FromUri(
-          context = this@MainActivity,
-          uri = uri,
-          targetAssetName = Uf2AssetManager.FACTORY_UF2_ASSET
-        )
-      }
-      lastActionText = res.fold(
-        onSuccess = { blocks -> "Imported factory_aurox.uf2 ($blocks blocks)" },
-        onFailure = { err -> "Factory UF2 rejected: ${err.message}" }
-      )
-      appendLog(lastActionText)
-      updateBadgesAndTelemetry()
-    }
-  }
-
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     setContentView(R.layout.activity_main)
@@ -285,6 +269,11 @@ class MainActivity : AppCompatActivity() {
     progressBar = findViewById(R.id.progressBar)
     btnCancelOp = findViewById(R.id.btnCancelOp)
     statusText = findViewById(R.id.statusText)
+    txtTileUsb = findViewById(R.id.txtTileUsb)
+    txtTileCart = findViewById(R.id.txtTileCart)
+    txtTileFirmware = findViewById(R.id.txtTileFirmware)
+    txtTileBackup = findViewById(R.id.txtTileBackup)
+    txtLastAction = findViewById(R.id.txtLastAction)
     txtEventLog = findViewById(R.id.txtEventLog)
     spinnerRomSize = findViewById(R.id.spinnerRomSize)
     txtSelectedRom = findViewById(R.id.txtSelectedRom)
@@ -356,7 +345,7 @@ class MainActivity : AppCompatActivity() {
     btnToggleSettings.setOnClickListener {
       val open = panelFirmwareSettings.visibility != View.VISIBLE
       panelFirmwareSettings.visibility = if (open) View.VISIBLE else View.GONE
-      btnToggleSettings.text = if (open) "Hide Settings" else "Firmware Settings"
+      btnToggleSettings.text = if (open) "Hide" else "Firmware"
     }
 
     findViewById<MaterialButton>(R.id.btnRefresh).setOnClickListener {
@@ -404,10 +393,6 @@ class MainActivity : AppCompatActivity() {
 
     findViewById<MaterialButton>(R.id.btnFlashCustomBootsel).setOnClickListener {
       startBootselFlashJob(target = FirmwareTarget.CUSTOM_DUMPER, label = "Custom CFW UF2")
-    }
-
-    findViewById<MaterialButton>(R.id.btnImportFactoryUf2).setOnClickListener {
-      importFactoryUf2Launcher.launch(arrayOf("application/octet-stream", "*/*"))
     }
 
     findViewById<MaterialButton>(R.id.btnFlashFactoryBootsel).setOnClickListener {
@@ -1010,6 +995,26 @@ class MainActivity : AppCompatActivity() {
     } else {
       "MISSING (factory_aurox.uf2)"
     }
+
+    txtTileUsb.text = when {
+      vendorCount > 0 -> "CFW Ready ($vendorCount)"
+      bootselCount > 0 -> "BOOTSEL ($bootselCount)"
+      else -> "No Device"
+    }
+    txtTileCart.text = if (cartIdentified) {
+      "CRC 0x${Integer.toHexString(headerCrc32).uppercase(Locale.US)}"
+    } else {
+      "Not Audited"
+    }
+    txtTileFirmware.text = if (customReady && factoryReady) {
+      "CFW + Factory"
+    } else if (customReady) {
+      "CFW Only"
+    } else {
+      "Missing UF2"
+    }
+    txtTileBackup.text = if (lastVerifiedDumpName == "NONE") "None" else lastVerifiedDumpName
+    txtLastAction.text = lastActionText
 
     statusText.text = buildString {
       append("USB OTG Nodes : ${nodes.size} total (CFW=$vendorCount, BOOTSEL=$bootselCount)\n")
