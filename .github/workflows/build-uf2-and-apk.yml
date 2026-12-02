@@ -83,6 +83,56 @@ jobs:
              "$GITHUB_WORKSPACE/android/app/src/main/assets/custom_dumper.uf2"
           ls -lh "$GITHUB_WORKSPACE/android/app/src/main/assets/custom_dumper.uf2"
 
+      - name: Build and stage Auroxin v2.1 Factory UF2
+        run: |
+          set -euo pipefail
+          FACTORY_SRC="$RUNNER_TEMP/auroxin-n64xcart-dumper"
+          FACTORY_BUILD="$RUNNER_TEMP/auroxin-factory-build"
+          rm -rf "$FACTORY_SRC" "$FACTORY_BUILD"
+          git clone --depth=1 --branch main https://github.com/Auroxin/N64xCart-Dumper.git "$FACTORY_SRC"
+
+          cmake -S "$FACTORY_SRC/firmware/N64xCartDumper" \
+                -B "$FACTORY_BUILD" \
+                -G Ninja \
+                -DFAMILY=rp2040 \
+                -DBOARD=pico_sdk \
+                -DPICO_PLATFORM=rp2040 \
+                -DPICO_SDK_PATH="$PICO_SDK_PATH"
+          cmake --build "$FACTORY_BUILD" --parallel
+
+          FACTORY_UF2_FOUND=$(find "$FACTORY_BUILD" -name "*.uf2" -type f | head -n 1)
+          test -n "$FACTORY_UF2_FOUND"
+
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+          import sys
+
+          uf2_path = Path(sys.argv[1])
+          data = uf2_path.read_bytes()
+          assert len(data) >= 512 and len(data) % 512 == 0, f"Bad UF2 byte length: {len(data)}"
+          total_blocks = len(data) // 512
+          for i in range(total_blocks):
+              blk = data[i*512:(i+1)*512]
+              m0, m1, _, _, _, _, blk_total, fam = struct.unpack("<IIIIIIII", blk[:32])
+              end_magic, = struct.unpack("<I", blk[508:512])
+              assert (m0, m1, end_magic, fam) == (0x0A324655, 0x9E5D5157, 0x0AB16F30, 0xE48BFF56), (
+                  f"Unexpected UF2 block {i} header: m0={hex(m0)} m1={hex(m1)} end={hex(end_magic)} fam={hex(fam)}"
+              )
+              assert blk_total == total_blocks
+          print(f"Verified factory UF2: {uf2_path} ({total_blocks} blocks, {len(data)} bytes)")
+          PY
+          "$FACTORY_UF2_FOUND"
+
+          mkdir -p "$GITHUB_WORKSPACE/android/app/src/main/assets" "$GITHUB_WORKSPACE/artifacts"
+          cp "$FACTORY_UF2_FOUND" "$GITHUB_WORKSPACE/android/app/src/main/assets/factory_aurox.uf2"
+          cp "$FACTORY_UF2_FOUND" "$GITHUB_WORKSPACE/artifacts/factory_aurox.uf2"
+          if [ -f "$FACTORY_SRC/LICENSE" ]; then
+            cp "$FACTORY_SRC/LICENSE" "$GITHUB_WORKSPACE/android/app/src/main/assets/AUROXIN_FACTORY_LICENSE.txt"
+          fi
+          rm -rf "$FACTORY_SRC" "$FACTORY_BUILD"
+          ls -lh "$GITHUB_WORKSPACE/android/app/src/main/assets/factory_aurox.uf2"                  "$GITHUB_WORKSPACE/artifacts/factory_aurox.uf2"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
