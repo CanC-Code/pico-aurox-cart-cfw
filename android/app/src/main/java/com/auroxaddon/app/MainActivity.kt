@@ -189,7 +189,8 @@ class MainActivity : AppCompatActivity() {
         val meta = extractBigEndianTitleAndCode(loaded.second)
         val region = decodeN64Region(loaded.second)
         val cic = detectCicFromBootcode(loaded.second)
-        val metaParts = listOfNotNull(meta, region, cic).joinToString(" | ")
+        val crcs = formatHeaderChecksums(loaded.second)
+        val metaParts = listOfNotNull(meta, region, cic, crcs).joinToString(" | ")
         val metaSuffix = if (metaParts.isNotEmpty()) " | $metaParts" else ""
         txtSelectedRom.text = "ROM Image : ${loaded.first} (${loaded.second.size}B, $hdrInfo, $shaPrefix)$metaSuffix"
         lastActionText = "Loaded ROM ${loaded.first} [$hdrInfo]$metaSuffix"
@@ -553,6 +554,16 @@ class MainActivity : AppCompatActivity() {
       else -> "CIC-0x${java.lang.Long.toHexString(digest).uppercase(Locale.US)}"
     }
     return name
+  }
+
+  private fun formatHeaderChecksums(bytes: ByteArray): String? {
+    val hdr = toBigEndianPrefix(bytes, 0x40) ?: return null
+    val buf = ByteBuffer.wrap(hdr, 0x10, 8).order(ByteOrder.BIG_ENDIAN)
+    val crc1 = buf.int.toLong() and 0xFFFFFFFFL
+    val crc2 = buf.int.toLong() and 0xFFFFFFFFL
+    val c1Hex = java.lang.Long.toHexString(crc1).uppercase(Locale.US).padStart(8, '0')
+    val c2Hex = java.lang.Long.toHexString(crc2).uppercase(Locale.US).padStart(8, '0')
+    return "CRC=$c1Hex/$c2Hex"
   }
 
   private fun decodeN64Region(bytes: ByteArray): String? {
