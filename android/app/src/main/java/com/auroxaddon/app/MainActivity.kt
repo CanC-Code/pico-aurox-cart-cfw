@@ -30,6 +30,9 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.text.SimpleDateFormat
@@ -63,6 +66,9 @@ class MainActivity : AppCompatActivity() {
   private lateinit var imgCartHero: ImageView
   private lateinit var txtCartHeroTitle: TextView
   private lateinit var txtCartHeroSubtitle: TextView
+  private lateinit var badgeCartSlot: TextView
+  private lateinit var badgeCartType: TextView
+  private lateinit var txtCartDetailsBody: TextView
   private lateinit var txtNextStepHint: TextView
   private lateinit var txtProgressTitle: TextView
   private lateinit var txtProgressDetail: TextView
@@ -86,6 +92,14 @@ class MainActivity : AppCompatActivity() {
   private var twoStepConfirmed: Boolean = false
   private var verifiedBackup: BackupRecord? = null
   private var lastVerifiedDumpName: String = "NONE"
+  private var cartMediaCategory: String = "UNAUDITED"
+  private var cartGameTitle: String = ""
+  private var cartCodeAndRegion: String = ""
+  private var cartCicLabel: String = ""
+  private var cartHeaderChecksums: String = ""
+  private var cartFlashChipSummary: String = ""
+  private var cartOnChipSaveStatus: String = "Not Scanned"
+  private var cartSaveHistoryLines: List<String> = emptyList()
   private var selectedRomBytesData: ByteArray? = null
   private var selectedRomLabel: String = "NONE"
   private lateinit var txtSelectedRom: TextView
@@ -114,7 +128,9 @@ class MainActivity : AppCompatActivity() {
       bridgeService = IUsbBridgeService.Stub.asInterface(binder)
       lastActionText = "Shizuku UsbBridgeService connected"
       appendLog(lastActionText)
+      refreshSaveHistorySummary()
       updateBadgesAndTelemetry()
+      fetchFullCartridgeDetails(silentIfNoDevice = true)
     }
 
     override fun onServiceDisconnected(name: ComponentName?) {
@@ -158,13 +174,22 @@ class MainActivity : AppCompatActivity() {
     override fun onReceive(context: Context?, intent: Intent?) {
       when (intent?.action) {
         UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-          lastActionText = "USB OTG device attached"
+          lastActionText = "USB OTG device attached — scanning cartridge"
           appendLog(lastActionText)
           updateBadgesAndTelemetry()
+          fetchFullCartridgeDetails(silentIfNoDevice = true)
         }
         UsbManager.ACTION_USB_DEVICE_DETACHED -> {
           weArmed = false
           twoStepConfirmed = false
+          cartIdentified = false
+          cartMediaCategory = "UNAUDITED"
+          cartGameTitle = ""
+          cartCodeAndRegion = ""
+          cartCicLabel = ""
+          cartHeaderChecksums = ""
+          cartFlashChipSummary = ""
+          cartOnChipSaveStatus = "Not Scanned"
           lastActionText = "USB OTG device detached (/WE locked)"
           appendLog(lastActionText)
           updateBadgesAndTelemetry()
@@ -274,6 +299,9 @@ class MainActivity : AppCompatActivity() {
     imgCartHero = findViewById(R.id.imgCartHero)
     txtCartHeroTitle = findViewById(R.id.txtCartHeroTitle)
     txtCartHeroSubtitle = findViewById(R.id.txtCartHeroSubtitle)
+    badgeCartSlot = findViewById(R.id.badgeCartSlot)
+    badgeCartType = findViewById(R.id.badgeCartType)
+    txtCartDetailsBody = findViewById(R.id.txtCartDetailsBody)
     txtNextStepHint = findViewById(R.id.txtNextStepHint)
     txtProgressTitle = findViewById(R.id.txtProgressTitle)
     txtProgressDetail = findViewById(R.id.txtProgressDetail)
@@ -309,6 +337,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     appendLog("Pico Aurox Cart CFW v${BuildConfig.VERSION_NAME} initialized (/WE locked)")
+    refreshSaveHistorySummary()
     checkAndRequestShizuku()
     updateBadgesAndTelemetry()
   }
@@ -372,25 +401,15 @@ class MainActivity : AppCompatActivity() {
 
     findViewById<MaterialButton>(R.id.btnRefresh).setOnClickListener {
       checkAndRequestShizuku()
-      lastActionText = "Refreshed USB & Shizuku telemetry"
+      refreshSaveHistorySummary()
+      lastActionText = "Scanning USB reader & cartridge..."
       appendLog(lastActionText)
       updateBadgesAndTelemetry()
+      fetchFullCartridgeDetails(silentIfNoDevice = false)
     }
 
     findViewById<MaterialButton>(R.id.btnQueryInfo).setOnClickListener {
-      runVendorQuery(cmd = NativeUsbBridge.CMD_GET_INFO, label = "CMD_GET_INFO") { rsp ->
-        if (rsp.size >= 17 + 16) {
-          val cartState = rsp[17 + 4].toInt() and 0xFF
-          val armedByte = rsp[17 + 5].toInt() and 0xFF
-          val crc = ByteBuffer.wrap(rsp, 17 + 12, 4).order(ByteOrder.LITTLE_ENDIAN).int
-          cartIdentified = (cartState == 2)
-          weArmed = (armedByte != 0)
-          headerCrc32 = crc
-          "CMD_GET_INFO: state=$cartState armed=$weArmed crc=0x${Integer.toHexString(crc).uppercase(Locale.US)}"
-        } else {
-          "CMD_GET_INFO rsp=${rsp.size}B"
-        }
-      }
+      fetchFullCartridgeDetails(silentIfNoDevice = false)
     }
 
     findViewById<MaterialButton>(R.id.btnVerifyCart).setOnClickListener {
@@ -914,6 +933,7 @@ class MainActivity : AppCompatActivity() {
         onSuccess = { exp ->
           verifiedBackup = exp.backupRecord
           lastVerifiedDumpName = exp.fileName
+          refreshSaveHistorySummary()
           lastActionText = "Saved ${exp.locationLabel} (${exp.sha256Hex.take(12)}...)"
         },
         onFailure = { err ->
@@ -985,6 +1005,209 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private fun refreshSaveHistorySummary() {
+    val entries = mutableListOf<Pair<Long, String>>()
+    val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+
+    val internalDir = File(filesDir, "verified_backups")
+    if (internalDir.exists()) {
+      internalDir.listFiles()
+        ?.filter { it.isFile && !it.name.endsWith(".sha256") }
+        ?.forEach { f ->
+          val ts = fmt.format(Date(f.lastModified()))
+          val kb = (f.length() + 1023L) / 1024L
+          entries.add(f.lastModified() to "${f.name} (${kb} KB) · $ts")
+        }
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      runCatching {
+        val projection = arrayOf(
+          MediaStore.MediaColumns.DISPLAY_NAME,
+          MediaStore.MediaColumns.SIZE,
+          MediaStore.MediaColumns.DATE_MODIFIED,
+          MediaStore.MediaColumns.RELATIVE_PATH
+        )
+        val sel = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+        val args = arrayOf("%PicoAuroxCartCFW%")
+        contentResolver.query(
+          MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+          projection,
+          sel,
+          args,
+          "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+        )?.use { cursor ->
+          val idxName = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+          val idxSize = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+          val idxMod = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+          while (cursor.moveToNext()) {
+            val name = cursor.getString(idxName) ?: continue
+            if (name.endsWith(".sha256")) continue
+            if (entries.any { it.second.startsWith("$name ") }) continue
+            val size = cursor.getLong(idxSize)
+            val modMs = cursor.getLong(idxMod) * 1000L
+            val ts = fmt.format(Date(modMs))
+            val kb = (size + 1023L) / 1024L
+            entries.add(modMs to "$name (${kb} KB) · $ts")
+          }
+        }
+      }
+    }
+
+    cartSaveHistoryLines = entries
+      .sortedByDescending { it.first }
+      .take(4)
+      .map { it.second }
+  }
+
+  private fun fetchFullCartridgeDetails(silentIfNoDevice: Boolean) {
+    lifecycleScope.launch {
+      val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
+      val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+      if (pfd == null) {
+        if (!silentIfNoDevice) {
+          lastActionText = "Scan skipped: no Auroxin CFW USB device attached"
+          appendLog(lastActionText)
+          updateBadgesAndTelemetry()
+        }
+        return@launch
+      }
+
+      val summary = withContext(Dispatchers.IO) {
+        pfd.use { descriptor ->
+          val fd = descriptor.fd
+
+          val infoRsp = UsbSessionManager.sendGetInfo(fd, nextSeq())
+          if (infoRsp == null || infoRsp.size < 17 + 16) {
+            return@use "Reader timeout on CMD_GET_INFO"
+          }
+          val infoState = infoRsp[17 + 4].toInt() and 0xFF
+          val armedByte = infoRsp[17 + 5].toInt() and 0xFF
+          val infoCrc = ByteBuffer.wrap(infoRsp, 17 + 12, 4).order(ByteOrder.LITTLE_ENDIAN).int
+          weArmed = (armedByte != 0)
+
+          val verRsp = UsbSessionManager.sendVerifyOriginal(fd, nextSeq())
+          var isOrigMaskRom = false
+          var cfiDetected = false
+          var saveHint = 0
+          var finalState = infoState
+          var finalCrc = infoCrc
+          if (verRsp != null && verRsp.size >= 17 + 16) {
+            finalState = verRsp[17 + 0].toInt() and 0xFF
+            isOrigMaskRom = (verRsp[17 + 1].toInt() and 0xFF) != 0
+            cfiDetected = (verRsp[17 + 2].toInt() and 0xFF) != 0
+            saveHint = verRsp[17 + 3].toInt() and 0xFF
+            finalCrc = ByteBuffer.wrap(verRsp, 17 + 8, 4).order(ByteOrder.LITTLE_ENDIAN).int
+          }
+
+          cartIdentified = (finalState == 2)
+          headerCrc32 = finalCrc
+          if (!cartIdentified) {
+            cartMediaCategory = "EMPTY"
+            cartGameTitle = ""
+            cartCodeAndRegion = ""
+            cartCicLabel = ""
+            cartHeaderChecksums = ""
+            cartFlashChipSummary = ""
+            cartOnChipSaveStatus = "No Cartridge"
+            return@use "Auroxin reader online — cartridge slot is empty"
+          }
+
+          val probeRsp = UsbSessionManager.sendProbeFlash(fd, nextSeq())
+          var probeCfi = cfiDetected
+          var flashSummary = ""
+          if (probeRsp != null && probeRsp.size >= 17 + 16) {
+            probeCfi = (probeRsp[17 + 0].toInt() and 0xFF) != 0
+            val id0 = probeRsp[17 + 1].toInt() and 0xFF
+            val id1 = probeRsp[17 + 2].toInt() and 0xFF
+            val id2 = probeRsp[17 + 3].toInt() and 0xFF
+            val capBytes = ByteBuffer.wrap(probeRsp, 17 + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+            val blkBytes = ByteBuffer.wrap(probeRsp, 17 + 8, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+            if (probeCfi || capBytes > 0L) {
+              val capMb = capBytes / (1024L * 1024L)
+              val blkKb = blkBytes / 1024L
+              val idHex = "%02X:%02X:%02X".format(Locale.US, id0, id1, id2)
+              flashSummary = "CFI $idHex · ${capMb}MB (Blk ${blkKb}KB)"
+            }
+          }
+
+          cartMediaCategory = if (probeCfi || !isOrigMaskRom) "WRITABLE" else "ORIGINAL"
+          cartFlashChipSummary = flashSummary
+
+          val romBuf = ByteArray(4096)
+          var romOff = 0
+          var romOk = true
+          while (romOff < 4096) {
+            val chunk = minOf(224, 4096 - romOff)
+            val r = UsbSessionManager.sendReadRange(fd, nextSeq(), region = 0, offset = romOff, length = chunk)
+            if (r == null || r.size < 17 + chunk || (r[16].toInt() and 0xFF) != 0) {
+              romOk = false
+              break
+            }
+            System.arraycopy(r, 17, romBuf, romOff, chunk)
+            romOff += chunk
+          }
+
+          if (romOk) {
+            val beHdr = toBigEndianPrefix(romBuf, 0x40)
+            if (beHdr != null) {
+              val rawTitle = String(beHdr, 0x20, 20, Charsets.ISO_8859_1).trim()
+              val rawCode = String(beHdr, 0x3B, 4, Charsets.ISO_8859_1).trim()
+              val reg = decodeN64Region(romBuf) ?: "UNK"
+              cartGameTitle = if (rawTitle.isNotEmpty()) rawTitle else "UNKNOWN N64 TITLE"
+              cartCodeAndRegion = "${if (rawCode.isNotEmpty()) rawCode else "----"} · $reg"
+              cartCicLabel = detectCicFromBootcode(romBuf) ?: "CIC-UNK"
+              cartHeaderChecksums = formatHeaderChecksums(romBuf) ?: ""
+            }
+          }
+
+          val saveSample = ByteArray(512)
+          var saveOff = 0
+          var saveReadOk = true
+          while (saveOff < 512) {
+            val chunk = minOf(224, 512 - saveOff)
+            val s = UsbSessionManager.sendReadRange(fd, nextSeq(), region = 1, offset = saveOff, length = chunk)
+            if (s == null || s.size < 17 + chunk || (s[16].toInt() and 0xFF) != 0) {
+              saveReadOk = false
+              break
+            }
+            System.arraycopy(s, 17, saveSample, saveOff, chunk)
+            saveOff += chunk
+          }
+
+          val saveTypeLabel = when (saveHint) {
+            1 -> "EEPROM 4K"
+            2 -> "EEPROM 16K"
+            3 -> "SRAM 32KB"
+            4 -> "FlashRAM 128KB"
+            else -> "SRAM/Save"
+          }
+          cartOnChipSaveStatus = if (!saveReadOk) {
+            "$saveTypeLabel (No Response)"
+          } else {
+            val allFF = saveSample.all { (it.toInt() and 0xFF) == 0xFF }
+            val all00 = saveSample.all { it.toInt() == 0 }
+            if (allFF || all00) {
+              "$saveTypeLabel · Blank"
+            } else {
+              val hash6 = WriteGuardManager.sha256Hex(saveSample).take(6)
+              "$saveTypeLabel · Active ($hash6)"
+            }
+          }
+
+          val kindLabel = if (cartMediaCategory == "WRITABLE") "Writable Flash Repro" else "Original Mask ROM"
+          val titleLabel = if (cartGameTitle.isNotEmpty()) "$cartGameTitle ($cartCodeAndRegion)" else "CRC 0x${Integer.toHexString(finalCrc).uppercase(Locale.US)}"
+          "Inspected: $titleLabel [$kindLabel | $cartOnChipSaveStatus]"
+        }
+      }
+
+      refreshSaveHistorySummary()
+      lastActionText = summary
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+    }
+  }
+
   private fun updateBadgesAndTelemetry() {
     if (shizukuBound) {
       badgeShizuku.text = "SHIZUKU: BOUND"
@@ -1019,77 +1242,151 @@ class MainActivity : AppCompatActivity() {
     }
 
     txtTileUsb.text = when {
-      vendorCount > 0 -> "CFW Ready ($vendorCount)"
+      vendorCount > 0 -> "CFW Online ($vendorCount)"
       bootselCount > 0 -> "BOOTSEL ($bootselCount)"
       else -> "No Device"
     }
-    txtTileCart.text = if (cartIdentified) {
-      "CRC 0x${Integer.toHexString(headerCrc32).uppercase(Locale.US)}"
-    } else {
-      "Not Audited"
+
+    txtTileCart.text = when {
+      cartIdentified && cartGameTitle.isNotEmpty() -> "$cartGameTitle ($cartCodeAndRegion)"
+      cartIdentified -> "CRC 0x${Integer.toHexString(headerCrc32).uppercase(Locale.US)}"
+      vendorCount > 0 -> "Empty Slot"
+      else -> "Not Audited"
     }
-    txtTileFirmware.text = if (customReady && factoryReady) {
-      "CFW + Factory"
-    } else if (customReady) {
-      "CFW Only"
-    } else {
-      "Missing UF2"
+
+    txtTileFirmware.text = when {
+      cartIdentified && cartCicLabel.isNotEmpty() -> "$cartCicLabel · ${cartCodeAndRegion.substringAfter("· ", "N64")}"
+      customReady && factoryReady -> "CFW + Factory Ready"
+      else -> "Awaiting Cart"
     }
-    txtTileBackup.text = if (lastVerifiedDumpName == "NONE") "None" else lastVerifiedDumpName
+
+    txtTileBackup.text = when {
+      cartIdentified -> cartOnChipSaveStatus
+      lastVerifiedDumpName != "NONE" -> lastVerifiedDumpName
+      else -> "Not Scanned"
+    }
+
     txtLastAction.text = lastActionText
+
+    when {
+      vendorCount == 0 && bootselCount == 0 -> {
+        badgeCartSlot.text = "SLOT: NO READER"
+        badgeCartSlot.setTextColor(getColor(R.color.status_warn_fg))
+        badgeCartSlot.setBackgroundResource(R.drawable.bg_pill_warn)
+
+        badgeCartType.text = "MEDIA: UNAUDITED"
+        badgeCartType.setTextColor(getColor(R.color.text_secondary))
+        badgeCartType.setBackgroundResource(R.drawable.bg_stat_tile)
+      }
+      bootselCount > 0 && vendorCount == 0 -> {
+        badgeCartSlot.text = "SLOT: BOOTSEL MODE"
+        badgeCartSlot.setTextColor(getColor(R.color.status_warn_fg))
+        badgeCartSlot.setBackgroundResource(R.drawable.bg_pill_warn)
+
+        badgeCartType.text = "REMOVE CART TO FLASH"
+        badgeCartType.setTextColor(getColor(R.color.status_warn_fg))
+        badgeCartType.setBackgroundResource(R.drawable.bg_pill_warn)
+      }
+      !cartIdentified -> {
+        badgeCartSlot.text = "SLOT: EMPTY (NO CART)"
+        badgeCartSlot.setTextColor(getColor(R.color.status_warn_fg))
+        badgeCartSlot.setBackgroundResource(R.drawable.bg_pill_warn)
+
+        badgeCartType.text = "MEDIA: INSERT N64 PAK"
+        badgeCartType.setTextColor(getColor(R.color.text_secondary))
+        badgeCartType.setBackgroundResource(R.drawable.bg_stat_tile)
+      }
+      cartMediaCategory == "WRITABLE" -> {
+        badgeCartSlot.text = "SLOT: CART INSERTED"
+        badgeCartSlot.setTextColor(getColor(R.color.status_ok_fg))
+        badgeCartSlot.setBackgroundResource(R.drawable.bg_pill_ok)
+
+        badgeCartType.text = "WRITABLE FLASH REPRO"
+        badgeCartType.setTextColor(getColor(R.color.status_warn_fg))
+        badgeCartType.setBackgroundResource(R.drawable.bg_pill_warn)
+      }
+      else -> {
+        badgeCartSlot.text = "SLOT: CART INSERTED"
+        badgeCartSlot.setTextColor(getColor(R.color.status_ok_fg))
+        badgeCartSlot.setBackgroundResource(R.drawable.bg_pill_ok)
+
+        badgeCartType.text = "ORIGINAL MASK ROM (RO)"
+        badgeCartType.setTextColor(getColor(R.color.status_ok_fg))
+        badgeCartType.setBackgroundResource(R.drawable.bg_pill_ok)
+      }
+    }
+
+    val detailLines = mutableListOf<String>()
+    if (cartIdentified) {
+      val titleStr = if (cartGameTitle.isNotEmpty()) "$cartGameTitle [$cartCodeAndRegion]" else "Header CRC 0x${Integer.toHexString(headerCrc32).uppercase(Locale.US)}"
+      val typeStr = if (cartMediaCategory == "WRITABLE") {
+        "Writable Flash Repro ${if (cartFlashChipSummary.isNotEmpty()) "($cartFlashChipSummary)" else ""}"
+      } else {
+        "Original Nintendo Mask ROM (Read-Only)"
+      }
+      detailLines.add("Game    : $titleStr")
+      detailLines.add("Media   : $typeStr")
+      if (cartCicLabel.isNotEmpty() || cartHeaderChecksums.isNotEmpty()) {
+        detailLines.add("Security: $cartCicLabel  $cartHeaderChecksums")
+      }
+      detailLines.add("On-Cart : $cartOnChipSaveStatus")
+    } else if (vendorCount > 0) {
+      detailLines.add("Reader  : Auroxin v2.1 CFW connected — no N64 Game Pak detected in slot.")
+    } else {
+      detailLines.add("Reader  : Connect Auroxin v2.1 via USB OTG to inspect cartridge & saves.")
+    }
+
+    if (cartSaveHistoryLines.isNotEmpty()) {
+      detailLines.add("Saved Backups (Timestamped):")
+      cartSaveHistoryLines.forEach { line -> detailLines.add(" • $line") }
+    } else {
+      detailLines.add("Saved Backups: None exported yet.")
+    }
+    txtCartDetailsBody.text = detailLines.joinToString("
+")
 
     when {
       weArmed -> {
         imgCartHero.alpha = 1.0f
-        txtCartHeroTitle.text = "N64 Cart · /WE ARMED (Write Mode)"
-        txtCartHeroSubtitle.text = "GPIO 18 write enable is active. Flash your ROM or save image, then tap Lock /WE Safe."
+        txtCartHeroTitle.text = "${cartGameTitle.ifEmpty { "N64 Game Pak" }} · /WE ARMED"
+        txtCartHeroSubtitle.text = "GPIO 18 write enable active. Flash ROM or save now, then tap Lock /WE Safe."
         txtNextStepHint.text = "Next: Tap Flash Cart or Flash Save, then immediately Lock /WE Safe."
       }
       cartIdentified -> {
         imgCartHero.alpha = 1.0f
-        val crcHex = Integer.toHexString(headerCrc32).uppercase(Locale.US)
-        txtCartHeroTitle.text = "N64 Game Pak Audited (0x$crcHex)"
-        txtCartHeroSubtitle.text = "Cartridge header verified over Auroxin v2.1 bus. Ready for SHA-256 ROM or save backup."
-        txtNextStepHint.text = if (verifiedBackup == null) {
-          "Next: Choose ROM Size below and tap Dump ROM to create a verified backup."
-        } else {
-          "Backup verified ($lastVerifiedDumpName). Ready for additional dumps or Step 1 write unlock."
+        val kindShort = if (cartMediaCategory == "WRITABLE") "Writable Flash Repro" else "Original Mask ROM"
+        txtCartHeroTitle.text = cartGameTitle.ifEmpty { "N64 Game Pak Verified" }
+        txtCartHeroSubtitle.text = "$kindShort · ${cartCodeAndRegion.ifEmpty { "CRC 0x${Integer.toHexString(headerCrc32).uppercase(Locale.US)}" }} · $cartOnChipSaveStatus"
+        txtNextStepHint.text = when {
+          verifiedBackup == null -> "Next: Select ROM Size below and tap Dump ROM or Dump Save for a SHA-256 backup."
+          cartMediaCategory == "WRITABLE" -> "Backup verified ($lastVerifiedDumpName). Ready for more dumps or Step 1 write unlock."
+          else -> "Original Mask ROM (read-only). Backup verified ($lastVerifiedDumpName) — safe to dump ROM or Save."
         }
       }
       vendorCount > 0 -> {
-        imgCartHero.alpha = 0.9f
-        txtCartHeroTitle.text = "Auroxin CFW Reader Online"
-        txtCartHeroSubtitle.text = "RP2040 custom firmware detected. Seat an N64 cartridge and run Query Device or Verify Cart."
-        txtNextStepHint.text = "Next: Tap Query Device or Verify Cart to audit the inserted N64 cartridge."
+        imgCartHero.alpha = 0.50f
+        txtCartHeroTitle.text = "Auroxin Reader Online · Empty Slot"
+        txtCartHeroSubtitle.text = "No N64 cartridge detected in the slot. Insert a Game Pak firmly and tap Refresh & Scan."
+        txtNextStepHint.text = "Next: Seat an N64 Game Pak into the Auroxin slot, then tap Refresh & Scan."
       }
       bootselCount > 0 -> {
-        imgCartHero.alpha = 0.75f
+        imgCartHero.alpha = 0.65f
         txtCartHeroTitle.text = "RP2040 BOOTSEL Mode Detected"
         txtCartHeroSubtitle.text = "Ensure no N64 cartridge is inserted, then open Firmware to flash CFW or Restore Factory."
         txtNextStepHint.text = "Next: Tap Firmware at top-right → Flash CFW (with no cartridge inserted)."
       }
       else -> {
-        imgCartHero.alpha = 0.55f
+        imgCartHero.alpha = 0.45f
         txtCartHeroTitle.text = "Awaiting Auroxin Reader"
-        txtCartHeroSubtitle.text = "Insert an N64 Game Pak into the Auroxin slot, plug in USB OTG, and tap Refresh USB."
+        txtCartHeroSubtitle.text = "Connect Auroxin v2.1 via USB OTG to detect cartridge, media type & saves."
         txtNextStepHint.text = if (!shizukuBound) {
           "Next: Start Shizuku and grant permission, then connect the Pico via USB OTG."
         } else {
-          "Next: Connect the Auroxin Pico reader via USB OTG and tap Refresh USB."
+          "Next: Connect the Auroxin Pico reader via USB OTG and tap Refresh & Scan."
         }
       }
     }
-
-    statusText.text = buildString {
-      append("USB OTG Nodes : ${nodes.size} total (CFW=$vendorCount, BOOTSEL=$bootselCount)\n")
-      append("Cartridge     : identified=$cartIdentified | CRC32=0x${Integer.toHexString(headerCrc32).uppercase(Locale.US)}\n")
-      append("Custom UF2    : ready=$customReady (${Uf2AssetManager.CUSTOM_UF2_ASSET})\n")
-      append("Factory UF2   : $factoryStatus\n")
-      append("Verified Dump : $lastVerifiedDumpName\n")
-      append("Last Action   : $lastActionText")
-    }
   }
-
   private fun appendLog(line: String) {
     val stamp = timeFmt.format(Date())
     logLines.addLast("[$stamp] $line")

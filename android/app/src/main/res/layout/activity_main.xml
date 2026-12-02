@@ -152,9 +152,9 @@
             android:lineSpacingExtra="3dp"
             android:text="1. Flash Pico Firmware (No Cart): Remove any N64 cartridge, hold BOOTSEL on the Pico while connecting USB, then tap Firmware → Flash CFW. Use Restore Factory anytime to revert to stock Auroxin v2.1.
 
-2. Audit Cartridge: Seat the N64 Game Pak firmly into the Auroxin slot, connect USB OTG, and tap Query Device + Verify Cart to inspect the 4 KB header and CRC32.
+2. Auto-Inspect Cartridge: Seat an N64 Game Pak into the Auroxin slot and connect USB OTG. The app automatically detects whether a cartridge is seated, identifies Original Mask ROM vs. Writable Flash Repro, decodes the Game Title/Region/CIC, and checks save data.
 
-3. Dump ROM &amp; Save: Select the cartridge size (e.g. 8 MB for Super Mario 64, 32 MB for Zelda OoT/MM) and tap Dump ROM or Dump Save. Files save to Downloads/PicoAuroxCartCFW with a .sha256 checksum.
+3. Dump ROM &amp; Save: Select the cartridge size (e.g. 8 MB for Super Mario 64, 32 MB for Zelda OoT/MM) and tap Dump ROM or Dump Save. Backups export to Downloads/PicoAuroxCartCFW with timestamps and .sha256 sidecars.
 
 4. Flash Repro / Save (/WE Guard): Writing requires a verified backup first, followed by Step 1 · Verify Backup &amp; Confirm and Step 2 · Arm /WE (GPIO 18)."
             android:textColor="@color/text_primary"
@@ -318,7 +318,7 @@
       </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Stage 1: N64 Cartridge Visual & Hardware Status -->
+    <!-- Stage 1: N64 Cartridge Visual, Media Type & Hardware Inspector -->
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -337,60 +337,108 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="1 · HARDWARE &amp; CARTRIDGE STATUS"
+            android:text="1 · N64 CARTRIDGE &amp; AUROXIN INSPECTOR"
             android:textColor="@color/accent_secondary"
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <!-- N64 Cartridge & Auroxin Reader Visual Banner -->
+        <!-- N64 Game Pak Hero Card with Slot & Media Classification Badges -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_stat_tile"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="10dp">
-
-          <ImageView
-              android:id="@+id/imgCartHero"
-              android:layout_width="86dp"
-              android:layout_height="60dp"
-              android:alpha="0.65"
-              android:contentDescription="N64 Cartridge in Auroxin Reader"
-              android:src="@drawable/ic_n64_cart_hero" />
+            android:orientation="vertical"
+            android:padding="11dp">
 
           <LinearLayout
-              android:layout_width="0dp"
+              android:layout_width="match_parent"
               android:layout_height="wrap_content"
-              android:layout_marginStart="12dp"
-              android:layout_weight="1"
-              android:orientation="vertical">
+              android:gravity="center_vertical"
+              android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/imgCartHero"
+                android:layout_width="94dp"
+                android:layout_height="64dp"
+                android:alpha="0.50"
+                android:contentDescription="N64 Game Pak in Auroxin Slot"
+                android:src="@drawable/ic_n64_cart_hero" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+              <TextView
+                  android:id="@+id/txtCartHeroTitle"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:ellipsize="end"
+                  android:maxLines="1"
+                  android:text="Awaiting Auroxin Reader"
+                  android:textColor="@color/text_primary"
+                  android:textSize="14.5sp"
+                  android:textStyle="bold" />
+
+              <TextView
+                  android:id="@+id/txtCartHeroSubtitle"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="2dp"
+                  android:lineSpacingExtra="2dp"
+                  android:text="Connect Auroxin v2.1 via USB OTG to detect cartridge &amp; media type."
+                  android:textColor="@color/text_secondary"
+                  android:textSize="11.5sp" />
+            </LinearLayout>
+          </LinearLayout>
+
+          <!-- Cartridge Presence & Media Type Badges (Slot State + Original vs Writable) -->
+          <LinearLayout
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:layout_marginTop="9dp"
+              android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/txtCartHeroTitle"
-                android:layout_width="match_parent"
+                android:id="@+id/badgeCartSlot"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_warn"
                 android:ellipsize="end"
+                android:gravity="center"
                 android:maxLines="1"
-                android:text="Awaiting Auroxin Reader"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="5dp"
+                android:text="SLOT: NO READER"
+                android:textColor="@color/status_warn_fg"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/txtCartHeroSubtitle"
-                android:layout_width="match_parent"
+                android:id="@+id/badgeCartType"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:lineSpacingExtra="2dp"
-                android:text="Insert an N64 Game Pak into the Auroxin slot, plug in USB OTG, and tap Refresh USB."
+                android:layout_marginStart="5dp"
+                android:layout_weight="1.25"
+                android:background="@drawable/bg_stat_tile"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="5dp"
+                android:text="MEDIA: UNAUDITED"
                 android:textColor="@color/text_secondary"
-                android:textSize="11.5sp" />
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
           </LinearLayout>
         </LinearLayout>
 
-        <!-- Row 1 of Telemetry Tiles -->
+        <!-- Row 1 of Telemetry Tiles: USB Link & Game / Code -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -423,7 +471,7 @@
                 android:maxLines="1"
                 android:text="No Device"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
           </LinearLayout>
 
@@ -439,7 +487,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="CARTRIDGE ID"
+                android:text="GAME / CART ID"
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp"
                 android:textStyle="bold" />
@@ -453,12 +501,12 @@
                 android:maxLines="1"
                 android:text="Not Audited"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
           </LinearLayout>
         </LinearLayout>
 
-        <!-- Row 2 of Telemetry Tiles -->
+        <!-- Row 2 of Telemetry Tiles: CIC / Region & On-Cart Save -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -477,7 +525,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="BUNDLED UF2"
+                android:text="CIC &amp; REGION"
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp"
                 android:textStyle="bold" />
@@ -489,9 +537,9 @@
                 android:layout_marginTop="3dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="CFW + Factory"
-                android:textColor="@color/status_ok_fg"
-                android:textSize="13sp"
+                android:text="Awaiting Cart"
+                android:textColor="@color/text_primary"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
           </LinearLayout>
 
@@ -507,7 +555,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="VERIFIED BACKUP"
+                android:text="ON-CART SAVE"
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp"
                 android:textStyle="bold" />
@@ -519,11 +567,40 @@
                 android:layout_marginTop="3dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="None"
+                android:text="Not Scanned"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
           </LinearLayout>
+        </LinearLayout>
+
+        <!-- Detailed Cartridge Specs & Save History Box -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_stat_tile"
+            android:orientation="vertical"
+            android:padding="10dp">
+
+          <TextView
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:text="CARTRIDGE HEADER &amp; SAVE TIMESTAMPS"
+              android:textColor="@color/accent_secondary"
+              android:textSize="10sp"
+              android:textStyle="bold" />
+
+          <TextView
+              android:id="@+id/txtCartDetailsBody"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:layout_marginTop="4dp"
+              android:fontFamily="monospace"
+              android:lineSpacingExtra="2dp"
+              android:text="No cartridge read yet. Connect Auroxin reader or tap Refresh USB to inspect game metadata and save history."
+              android:textColor="@color/text_primary"
+              android:textSize="11sp" />
         </LinearLayout>
 
         <!-- Smart Next-Step Guidance Banner -->
@@ -577,7 +654,7 @@
               android:insetTop="0dp"
               android:insetBottom="0dp"
               android:maxLines="1"
-              android:text="Refresh USB"
+              android:text="Refresh &amp; Scan"
               android:textSize="13sp"
               app:cornerRadius="10dp" />
 
@@ -590,7 +667,7 @@
               android:insetTop="0dp"
               android:insetBottom="0dp"
               android:maxLines="1"
-              android:text="Query Device"
+              android:text="Inspect Cart"
               android:textSize="13sp"
               app:cornerRadius="10dp" />
         </LinearLayout>
@@ -611,7 +688,7 @@
               android:insetTop="0dp"
               android:insetBottom="0dp"
               android:maxLines="1"
-              android:text="Verify Cart"
+              android:text="Verify Original"
               android:textSize="12.5sp"
               app:cornerRadius="10dp" />
 
@@ -634,7 +711,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Verify Cart audits header &amp; CIC integrity · Probe Flash detects repro flash chip IDs."
+            android:text="Inspect Cart reads game title, CIC, region &amp; saves · Probe Flash checks writable CFI chips."
             android:textColor="@color/text_secondary"
             android:textSize="11sp" />
       </LinearLayout>
@@ -761,7 +838,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="For flashable repro carts &amp; saves. Requires a verified SHA-256 backup + audited CRC32 + 2-step /WE unlock."
+            android:text="For writable flash repro carts &amp; saves. Requires a verified SHA-256 backup + audited CRC32 + 2-step /WE unlock."
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
