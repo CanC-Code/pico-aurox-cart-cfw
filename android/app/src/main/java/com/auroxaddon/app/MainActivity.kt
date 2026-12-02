@@ -567,8 +567,13 @@ class MainActivity : AppCompatActivity() {
       'E' -> "EXPAND-64DD"
       else -> "MED-$mediaChar"
     }
-    val piDomain = (hdr[0x00].toInt() and 0xFF).toString(16).uppercase(Locale.US).padStart(2, '0')
-    return "$media(PI=0x$piDomain)"
+    val piByte = hdr[0x00].toInt() and 0xFF
+    val piLabel = if (piByte == 0x80) {
+      "PI-STD(0x80)"
+    } else {
+      "PI-0x${piByte.toString(16).uppercase(Locale.US).padStart(2, '0')}"
+    }
+    return "$media($piLabel)"
   }
 
   private fun formatHeaderChecksums(bytes: ByteArray): String? {
