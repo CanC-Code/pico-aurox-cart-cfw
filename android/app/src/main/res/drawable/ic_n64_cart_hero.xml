@@ -47,7 +47,7 @@
       android:fillColor="#334155"
       android:pathData="M32,28 L66,28 L66,31.5 L32,31.5 Z M32,34.5 L58,34.5 L58,37.5 L32,37.5 Z" />
 
-  <!-- Bottom-Left ESRB / Region Box & Bottom-Right Nintendo Seal -->
+  <!-- Bottom-Left ESRB / Region Box & Bottom-Right Seal -->
   <path
       android:fillColor="#1E293B"
       android:strokeColor="#475569"
@@ -64,7 +64,6 @@
   <path
       android:fillColor="#0E121A"
       android:pathData="M26,57 L54,57 L54,61 L26,61 Z M62,57 L90,57 L90,61 L62,61 Z" />
-  <!-- Center Guide Keying Divider -->
   <path
       android:fillColor="#3B455E"
       android:pathData="M56,55 L60,55 L60,62 L56,62 Z" />
