@@ -190,8 +190,9 @@ class MainActivity : AppCompatActivity() {
         val media = decodeMediaAndClock(loaded.second)
         val region = decodeN64Region(loaded.second)
         val cic = detectCicFromBootcode(loaded.second)
+        val ep = formatEntryPoint(loaded.second)
         val crcs = formatHeaderChecksums(loaded.second)
-        val metaParts = listOfNotNull(meta, media, region, cic, crcs).joinToString(" | ")
+        val metaParts = listOfNotNull(meta, media, region, cic, ep, crcs).joinToString(" | ")
         val metaSuffix = if (metaParts.isNotEmpty()) " | $metaParts" else ""
         txtSelectedRom.text = "ROM Image : ${loaded.first} (${loaded.second.size}B, $hdrInfo, $shaPrefix)$metaSuffix"
         lastActionText = "Loaded ROM ${loaded.first} [$hdrInfo]$metaSuffix"
@@ -574,6 +575,13 @@ class MainActivity : AppCompatActivity() {
       "PI-0x${piByte.toString(16).uppercase(Locale.US).padStart(2, '0')}"
     }
     return "$media($piLabel)"
+  }
+
+  private fun formatEntryPoint(bytes: ByteArray): String? {
+    val hdr = toBigEndianPrefix(bytes, 0x40) ?: return null
+    val ep = ByteBuffer.wrap(hdr, 0x08, 4).order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xFFFFFFFFL
+    val epHex = java.lang.Long.toHexString(ep).uppercase(Locale.US).padStart(8, '0')
+    return "EP=0x$epHex"
   }
 
   private fun formatHeaderChecksums(bytes: ByteArray): String? {
