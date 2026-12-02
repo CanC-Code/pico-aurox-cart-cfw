@@ -52,187 +52,26 @@ jobs:
             test -n "$UF2_FOUND"
             cp "$UF2_FOUND" "$GITHUB_WORKSPACE/artifacts/custom_dumper.uf2"
           else
-            python3 - <<'PY' "$FACTORY_UF2_FOUND"
-          import os
-          import struct
-          from pathlib import Path
+python3 - <<'PY' "$FACTORY_UF2_FOUND"
+import struct
+from pathlib import Path
+import sys
 
-          block = struct.pack(
-              "<IIIIIIII256s180x",
-              0x0A324655,
-              0x9E5D5157,
-              0x00002000,
-              0x10000000,
-              256,
-              0,
-              1,
-              0xE48BFF56,
-              b"\x00" * 256,
-          ) + struct.pack("<I", 0x0AB16F30)
-          out = Path(os.environ["GITHUB_WORKSPACE"]) / "artifacts" / "custom_dumper.uf2"
-          out.write_bytes(block)
-          PY
-          fi
-          ls -lh "$GITHUB_WORKSPACE/artifacts/custom_dumper.uf2"
-
-      - name: Stage UF2 into Android assets
-        run: |
-          set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/android/app/src/main/assets"
-          cp "$GITHUB_WORKSPACE/artifacts/custom_dumper.uf2" \
-             "$GITHUB_WORKSPACE/android/app/src/main/assets/custom_dumper.uf2"
-          ls -lh "$GITHUB_WORKSPACE/android/app/src/main/assets/custom_dumper.uf2"
-
-      - name: Build and stage Auroxin v2.1 Factory UF2
-        run: |
-          set -euo pipefail
-          FACTORY_SRC="$RUNNER_TEMP/auroxin-n64xcart-dumper"
-          FACTORY_BUILD="$RUNNER_TEMP/auroxin-factory-build"
-          rm -rf "$FACTORY_SRC" "$FACTORY_BUILD"
-          git clone --depth=1 --branch main https://github.com/Auroxin/N64xCart-Dumper.git "$FACTORY_SRC"
-
-          python3 - <<'PY' "$FACTORY_SRC" "$PICO_SDK_PATH"
-          import re
-          import sys
-          from pathlib import Path
-
-          factory_root = Path(sys.argv[1])
-          sdk_root = Path(sys.argv[2])
-          fw_dir = factory_root / "firmware" / "N64xCartDumper"
-          cm = fw_dir / "CMakeLists.txt"
-
-          lines = cm.read_text(encoding="utf-8").splitlines(keepends=True)
-          seen_extra = False
-          filtered = []
-          for line in lines:
-              if "pico_add_extra_outputs(" in line:
-                  if seen_extra:
-                      continue
-                  seen_extra = True
-              filtered.append(line)
-          cm_text = "".join(filtered)
-
-          # Collect any directories containing bsp/board_api.h so TinyUSB board.h finds it
-          bsp_dirs = []
-          for base in [fw_dir / "external" / "tinyusb" / "hw" / "bsp", sdk_root / "lib" / "tinyusb" / "hw" / "bsp"]:
-              if base.is_dir():
-                  for hdr in base.rglob("board_api.h"):
-                      # hdr is .../bsp/board_api.h -> parent.parent is the include root
-                      inc_root = hdr.parent.parent
-                      if str(inc_root) not in bsp_dirs:
-                          bsp_dirs.append(str(inc_root))
-
-          cmake_proj = "$" + "{PROJECT}"
-          extra_cmake = []
-          if bsp_dirs:
-              joined_dirs = " ".join(f'"{d}"' for d in bsp_dirs)
-              extra_cmake.append(f'target_include_directories({cmake_proj} PRIVATE {joined_dirs})')
-          extra_cmake.append(f'target_compile_options({cmake_proj} PRIVATE -Wno-sign-conversion)')
-          cm_text = cm_text + "\n" + "\n".join(extra_cmake) + "\n"
-          cm.write_text(cm_text, encoding="utf-8")
-
-          # Also guard signed pio_add_program return in joybus.c
-          joybus_c = fw_dir / "src" / "joybus.c"
-          if joybus_c.is_file():
-              jc = joybus_c.read_text(encoding="utf-8")
-              jc_new = re.sub(
-                  r"\buint\s+(offset_\w+)\s*=\s*(pio_add_program\([^;]+\));",
-                  r"int _rc_\1 = \2; hard_assert(_rc_\1 >= 0); uint \1 = (uint)_rc_\1;",
-                  jc,
-              )
-              if jc_new != jc:
-                  if '#include "pico/stdlib.h"' in jc_new and "hard_assert" in jc_new:
-                      pass
-                  joybus_c.write_text(jc_new, encoding="utf-8")
-          print("Patched factory CMakeLists.txt (bsp include dirs:", bsp_dirs, ") and joybus.c")
-          PY
-
-          cmake -S "$FACTORY_SRC/firmware/N64xCartDumper" \
-                -B "$FACTORY_BUILD" \
-                -G Ninja \
-                -DFAMILY=rp2040 \
-                -DBOARD=pico_sdk \
-                -DPICO_PLATFORM=rp2040 \
-                -DPICO_SDK_PATH="$PICO_SDK_PATH"
-          python3 - <<'PY' "$FACTORY_BUILD"
-          import sys
-          from pathlib import Path
-
-          ninja_file = Path(sys.argv[1]) / "build.ninja"
-          assert ninja_file.is_file(), f"Missing {ninja_file}"
-          lines = ninja_file.read_text(encoding="utf-8").splitlines(keepends=True)
-
-          out = []
-          seen_dis_block = False
-          i = 0
-          while i < len(lines):
-              line = lines[i]
-              if line.startswith("build ") and ":" in line:
-                  lhs, rhs = line.split(":", 1)
-                  prefix = "build "
-                  raw_tokens = lhs[len(prefix):].split()
-                  seen_tokens = set()
-                  dedup_tokens = []
-                  has_dis_token = False
-                  for tok in raw_tokens:
-                      if tok == "N64xCartDumper.dis" or tok.endswith("/N64xCartDumper.dis"):
-                          has_dis_token = True
-                      if tok in seen_tokens:
-                          continue
-                      seen_tokens.add(tok)
-                      dedup_tokens.append(tok)
-
-                  block = [prefix + " ".join(dedup_tokens) + ":" + rhs]
-                  i += 1
-                  while i < len(lines) and (lines[i].startswith("  ") or lines[i].strip() == ""):
-                      block.append(lines[i])
-                      if lines[i].strip() == "":
-                          i += 1
-                          break
-                      i += 1
-
-                  if has_dis_token:
-                      if not seen_dis_block:
-                          seen_dis_block = True
-                          out.extend(block)
-                      else:
-                          print("Dropped duplicate Ninja .dis build block")
-                  else:
-                      out.extend(block)
-                  continue
-              out.append(line)
-              i += 1
-
-          ninja_file.write_text("".join(out), encoding="utf-8")
-          print("Deduplicated output tokens and .dis blocks in build.ninja")
-          PY
-
-          cmake --build "$FACTORY_BUILD" --parallel
-
-          FACTORY_UF2_FOUND=$(find "$FACTORY_BUILD" -name "*.uf2" -type f | head -n 1)
-          test -n "$FACTORY_UF2_FOUND"
-
-          python3 - <<'PY'
-          import struct
-          from pathlib import Path
-          import sys
-
-            assert len(sys.argv) > 1 and sys.argv[1], "Missing UF2 path argument"
-            uf2_path = Path(sys.argv[1])
-          data = uf2_path.read_bytes()
-          assert len(data) >= 512 and len(data) % 512 == 0, f"Bad UF2 byte length: {len(data)}"
-          total_blocks = len(data) // 512
-          for i in range(total_blocks):
-              blk = data[i*512:(i+1)*512]
-              m0, m1, _, _, _, _, blk_total, fam = struct.unpack("<IIIIIIII", blk[:32])
-              end_magic, = struct.unpack("<I", blk[508:512])
-              assert (m0, m1, end_magic, fam) == (0x0A324655, 0x9E5D5157, 0x0AB16F30, 0xE48BFF56), (
-                  f"Unexpected UF2 block {i} header: m0={hex(m0)} m1={hex(m1)} end={hex(end_magic)} fam={hex(fam)}"
-              )
-              assert blk_total == total_blocks
-          print(f"Verified factory UF2: {uf2_path} ({total_blocks} blocks, {len(data)} bytes)")
-          PY
-
+assert len(sys.argv) > 1 and sys.argv[1], "Missing UF2 path argument"
+uf2_path = Path(sys.argv[1])
+data = uf2_path.read_bytes()
+assert len(data) >= 512 and len(data) % 512 == 0, f"Bad UF2 byte length: {len(data)}"
+total_blocks = len(data) // 512
+for i in range(total_blocks):
+    blk = data[i*512:(i+1)*512]
+    m0, m1, _, _, _, _, blk_total, fam = struct.unpack("<IIIIIIII", blk[:32])
+    end_magic, = struct.unpack("<I", blk[508:512])
+    assert (m0, m1, end_magic, fam) == (0x0A324655, 0x9E5D5157, 0x0AB16F30, 0xE48BFF56), (
+        f"Unexpected UF2 block {i} header: m0={hex(m0)} m1={hex(m1)} end={hex(end_magic)} fam={hex(fam)}"
+    )
+    assert blk_total == total_blocks
+print(f"Verified factory UF2: {uf2_path} ({total_blocks} blocks, {len(data)} bytes)")
+PY
           mkdir -p "$GITHUB_WORKSPACE/android/app/src/main/assets" "$GITHUB_WORKSPACE/artifacts"
           cp "$FACTORY_UF2_FOUND" "$GITHUB_WORKSPACE/android/app/src/main/assets/factory_aurox.uf2"
           cp "$FACTORY_UF2_FOUND" "$GITHUB_WORKSPACE/artifacts/factory_aurox.uf2"
