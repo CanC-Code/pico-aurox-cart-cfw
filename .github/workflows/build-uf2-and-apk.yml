@@ -91,11 +91,16 @@ jobs:
           rm -rf "$FACTORY_SRC" "$FACTORY_BUILD"
           git clone --depth=1 --branch main https://github.com/Auroxin/N64xCart-Dumper.git "$FACTORY_SRC"
 
-          python3 - <<'PY' "$FACTORY_SRC"
+          python3 - <<'PY' "$FACTORY_SRC" "$PICO_SDK_PATH"
+          import re
           import sys
           from pathlib import Path
 
-          cm = Path(sys.argv[1]) / "firmware" / "N64xCartDumper" / "CMakeLists.txt"
+          factory_root = Path(sys.argv[1])
+          sdk_root = Path(sys.argv[2])
+          fw_dir = factory_root / "firmware" / "N64xCartDumper"
+          cm = fw_dir / "CMakeLists.txt"
+
           lines = cm.read_text(encoding="utf-8").splitlines(keepends=True)
           seen_extra = False
           filtered = []
@@ -105,7 +110,40 @@ jobs:
                       continue
                   seen_extra = True
               filtered.append(line)
-          cm.write_text("".join(filtered), encoding="utf-8")
+          cm_text = "".join(filtered)
+
+          # Collect any directories containing bsp/board_api.h so TinyUSB board.h finds it
+          bsp_dirs = []
+          for base in [fw_dir / "external" / "tinyusb" / "hw" / "bsp", sdk_root / "lib" / "tinyusb" / "hw" / "bsp"]:
+              if base.is_dir():
+                  for hdr in base.rglob("board_api.h"):
+                      # hdr is .../bsp/board_api.h -> parent.parent is the include root
+                      inc_root = hdr.parent.parent
+                      if str(inc_root) not in bsp_dirs:
+                          bsp_dirs.append(str(inc_root))
+
+          extra_cmake = []
+          if bsp_dirs:
+              joined_dirs = " ".join(f'"{d}"' for d in bsp_dirs)
+              extra_cmake.append(f'target_include_directories(${{PROJECT}} PRIVATE {joined_dirs})')
+          extra_cmake.append('target_compile_options(${PROJECT} PRIVATE -Wno-sign-conversion)')
+          cm_text = cm_text + "\n" + "\n".join(extra_cmake) + "\n"
+          cm.write_text(cm_text, encoding="utf-8")
+
+          # Also guard signed pio_add_program return in joybus.c
+          joybus_c = fw_dir / "src" / "joybus.c"
+          if joybus_c.is_file():
+              jc = joybus_c.read_text(encoding="utf-8")
+              jc_new = re.sub(
+                  r"\buint\s+(offset_\w+)\s*=\s*(pio_add_program\([^;]+\));",
+                  r"int _rc_\1 = \2; hard_assert(_rc_\1 >= 0); uint \1 = (uint)_rc_\1;",
+                  jc,
+              )
+              if jc_new != jc:
+                  if '#include "pico/stdlib.h"' in jc_new and "hard_assert" in jc_new:
+                      pass
+                  joybus_c.write_text(jc_new, encoding="utf-8")
+          print("Patched factory CMakeLists.txt (bsp include dirs:", bsp_dirs, ") and joybus.c")
           PY
 
           cmake -S "$FACTORY_SRC/firmware/N64xCartDumper" \
