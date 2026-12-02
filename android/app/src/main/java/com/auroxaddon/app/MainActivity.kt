@@ -1342,8 +1342,7 @@ class MainActivity : AppCompatActivity() {
     } else {
       detailLines.add("Saved Backups: None exported yet.")
     }
-    txtCartDetailsBody.text = detailLines.joinToString("
-")
+    txtCartDetailsBody.text = detailLines.joinToString("\n")
 
     when {
       weArmed -> {
