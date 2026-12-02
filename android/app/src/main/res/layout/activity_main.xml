@@ -57,7 +57,7 @@
           android:maxLines="1"
           android:minWidth="0dp"
           android:paddingHorizontal="10dp"
-          android:text="? Guide"
+          android:text="\? Guide"
           android:textColor="@color/accent_secondary"
           android:textSize="11.5sp"
           app:cornerRadius="10dp"
