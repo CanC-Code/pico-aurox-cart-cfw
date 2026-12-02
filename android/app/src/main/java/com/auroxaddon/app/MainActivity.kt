@@ -187,10 +187,11 @@ class MainActivity : AppCompatActivity() {
         val shaPrefix = WriteGuardManager.sha256Hex(loaded.second).take(10)
         val hdrInfo = describeRomHeader(loaded.second)
         val meta = extractBigEndianTitleAndCode(loaded.second)
+        val media = decodeMediaAndClock(loaded.second)
         val region = decodeN64Region(loaded.second)
         val cic = detectCicFromBootcode(loaded.second)
         val crcs = formatHeaderChecksums(loaded.second)
-        val metaParts = listOfNotNull(meta, region, cic, crcs).joinToString(" | ")
+        val metaParts = listOfNotNull(meta, media, region, cic, crcs).joinToString(" | ")
         val metaSuffix = if (metaParts.isNotEmpty()) " | $metaParts" else ""
         txtSelectedRom.text = "ROM Image : ${loaded.first} (${loaded.second.size}B, $hdrInfo, $shaPrefix)$metaSuffix"
         lastActionText = "Loaded ROM ${loaded.first} [$hdrInfo]$metaSuffix"
@@ -554,6 +555,20 @@ class MainActivity : AppCompatActivity() {
       else -> "CIC-0x${java.lang.Long.toHexString(digest).uppercase(Locale.US)}"
     }
     return name
+  }
+
+  private fun decodeMediaAndClock(bytes: ByteArray): String? {
+    val hdr = toBigEndianPrefix(bytes, 0x40) ?: return null
+    val mediaChar = (hdr[0x39].toInt() and 0xFF).toChar()
+    val media = when (mediaChar) {
+      'N' -> "CART"
+      'D' -> "64DD"
+      'C' -> "EXPAND-CART"
+      'E' -> "EXPAND-64DD"
+      else -> "MED-$mediaChar"
+    }
+    val piDomain = (hdr[0x00].toInt() and 0xFF).toString(16).uppercase(Locale.US).padStart(2, '0')
+    return "$media(PI=0x$piDomain)"
   }
 
   private fun formatHeaderChecksums(bytes: ByteArray): String? {
