@@ -15,6 +15,7 @@ permissions:
 
 jobs:
   simulate-e2e:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -112,32 +113,7 @@ jobs:
           RENODE_VER="1.15.3"
           wget -q "https://github.com/renode/renode/releases/download/v${RENODE_VER}/renode_${RENODE_VER}_amd64.deb" -O /tmp/renode.deb
           sudo apt-get install -y /tmp/renode.deb
-
-          python3 - <<'PY'
-          import subprocess
-          from pathlib import Path
-
-          work = Path("prev-build")
-          for label, bin_name in [("custom_cfw", "custom_dumper.bin"), ("factory_auroxin", "factory_aurox.bin")]:
-              resc = work / f"test_{label}.resc"
-              bin_abs = (work / bin_name).resolve()
-              resc.write_text(f'''
-mach create "{label}"
-machine LoadPlatformDescription @platforms/cpus/rp2040.repl
-sysbus LoadBinary @{bin_abs} 0x10000000
-cpu0 VectorTableOffset 0x10000000
-emulation RunFor "0:0:0.250"
-cpu0 PC
-sysbus ReadDoubleWord 0x40014094
-sysbus ReadDoubleWord 0x50110040
-quit
-''', encoding="utf-8")
-              out = subprocess.check_output(["renode", "--disable-xwt", "--console", "-e", f"include @{resc.resolve()}"], text=True)
-              print(f"=== Renode RP2040 Emulation: {label} ===")
-              for line in out.splitlines():
-                  if any(k in line for k in ["0x100", "0x200", "0x000", "cpu0", "Loading", "Error"]):
-                      print(" ", line)
-          PY
+          python3 "${{ github.workspace }}/tests/sim/run_renode_check.py"
 
       - name: Compile & run Auroxin v2.1 CFW hardware-in-the-loop protocol simulator
         run: |
