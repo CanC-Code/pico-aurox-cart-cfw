@@ -109,9 +109,10 @@ jobs:
         run: |
           set -euo pipefail
           RENODE_VER="1.15.3"
-          mkdir -p /tmp/renode-portable
-          curl -fsSL "https://github.com/renode/renode/releases/download/v${RENODE_VER}/renode-${RENODE_VER}.linux-portable.tar.gz" | tar -xz -C /tmp/renode-portable --strip-components=1
-          export PATH="/tmp/renode-portable:$PATH"
+          sudo rm -rf /opt/renode
+          sudo mkdir -p /opt/renode
+          curl -fsSL "https://github.com/renode/renode/releases/download/v${RENODE_VER}/renode-${RENODE_VER}.linux-portable.tar.gz" | sudo tar -xz -C /opt/renode --strip-components=1
+          sudo ln -sf /opt/renode/renode /usr/local/bin/renode
           python3 "${{ github.workspace }}/tests/sim/run_renode_check.py"
 
       - name: Compile & run Auroxin v2.1 CFW hardware-in-the-loop protocol simulator
