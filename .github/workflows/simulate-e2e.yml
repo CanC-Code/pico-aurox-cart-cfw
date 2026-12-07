@@ -2,6 +2,12 @@ name: Simulate Auroxin v2.1 Hardware & Locked Android E2E
 
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Build RP2040 UF2 and Android APK"]
+    types:
+      - completed
+    branches:
+      - main
 
 permissions:
   actions: read
