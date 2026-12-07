@@ -250,8 +250,7 @@ int main(void) {
   assert(info.hw_rev == 21u);
   assert(info.cart_state == CART_STATE_NONE);
   assert(info.we_armed == WRITE_LOCK_LOCKED);
-  printf("[fw-sim] 1/8 Empty slot boot & /WE (GPIO 18) pull-up lock verified.
-");
+  printf("[fw-sim] 1/8 Empty slot boot & /WE (GPIO 18) pull-up lock verified.\n");
 
   /* 2. Seat Original Nintendo Mask ROM -> Verify Original + Save Region Read */
   s_cart_present = true;
@@ -270,8 +269,7 @@ int main(void) {
   rlen = exchange_frame(&st, 125u, CMD_READ_RANGE, 3u, &sreq, sizeof(sreq), rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   assert(memcmp(rsp + sizeof(n64p_pkt_hdr_t) + 1u, "MARIO64_SAVE_SLOT_A", 19u) == 0);
-  printf("[fw-sim] 2/8 Original Mask ROM (NSME) + on-cart SRAM save read verified.
-");
+  printf("[fw-sim] 2/8 Original Mask ROM (NSME) + on-cart SRAM save read verified.\n");
 
   /* 3. Swap to Writable CFI Flash Repro -> Verify CFI QRY detection */
   s_cart_is_writable_flash = true;
@@ -282,8 +280,7 @@ int main(void) {
   assert(frsp.cfi_present == 1u);
   assert(frsp.cfi_id_bytes[0] == 'Q' && frsp.cfi_id_bytes[1] == 'R' && frsp.cfi_id_bytes[2] == 'Y');
   assert(frsp.capacity_bytes == (32u * 1024u * 1024u));
-  printf("[fw-sim] 3/8 Writable CFI Flash Repro (QRY, 32 MB) detection verified.
-");
+  printf("[fw-sim] 3/8 Writable CFI Flash Repro (QRY, 32 MB) detection verified.\n");
 
   /* 4. Read 224B ROM range over latched AD0-AD15 */
   n64p_read_range_req_t rreq = {0u, {0u, 0u, 0u}, 0u, 224u};
@@ -291,8 +288,7 @@ int main(void) {
   assert(rlen == sizeof(n64p_pkt_hdr_t) + 1u + 224u);
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   assert(memcmp(rsp + sizeof(n64p_pkt_hdr_t) + 1u, s_sim_rom, 224u) == 0);
-  printf("[fw-sim] 4/8 224B ROM Read-Range over latched AD0-AD15 verified.
-");
+  printf("[fw-sim] 4/8 224B ROM Read-Range over latched AD0-AD15 verified.\n");
 
   /* 5. Reject erase/write while locked, arm with magic + cart CRC, then auto-disarm on timeout */
   n64p_erase_block_req_t dummy_ereq = {0u, {0u, 0u, 0u}, 0x200u, 16u};
@@ -309,8 +305,7 @@ int main(void) {
   assert(st.we_armed == WRITE_LOCK_LOCKED);
   assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
   assert(s_gpio_pullup[N64P_WE_GPIO] == 1u);
-  printf("[fw-sim] 5/8 Write-lock rejection, CMD_ARM_WRITE, and auto-disarm timeout verified.
-");
+  printf("[fw-sim] 5/8 Write-lock rejection, CMD_ARM_WRITE, and auto-disarm timeout verified.\n");
 
   /* 6. USB disconnect immediately locks /WE */
   rlen = exchange_frame(&st, 5300u, CMD_ARM_WRITE, 8u, &areq, sizeof(areq), rsp, sizeof(rsp));
@@ -318,16 +313,14 @@ int main(void) {
   proto_on_usb_disconnect(&st);
   assert(st.we_armed == WRITE_LOCK_LOCKED);
   assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
-  printf("[fw-sim] 6/8 USB disconnect immediate /WE fail-safe verified.
-");
+  printf("[fw-sim] 6/8 USB disconnect immediate /WE fail-safe verified.\n");
 
   /* 7. CMD_REBOOT_BOOTSEL (0x7F) enters ROM bootloader for factory/CFW UF2 swap */
   rlen = exchange_frame(&st, 5400u, CMD_REBOOT_BOOTSEL, 9u, NULL, 0u, rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   assert(s_bootsel_triggered == true);
   assert(s_bootsel_usb_mask == 0u && s_bootsel_iface_mask == 0u);
-  printf("[fw-sim] 7/8 CMD_REBOOT_BOOTSEL (0x7F) ROM bootloader entry verified.
-");
+  printf("[fw-sim] 7/8 CMD_REBOOT_BOOTSEL (0x7F) ROM bootloader entry verified.\n");
 
   /* 8. Armed ROM & Save write + read-back verification */
   st.cart_state = CART_STATE_IDENTIFIED;
@@ -352,7 +345,6 @@ int main(void) {
   rlen = exchange_frame(&st, 5630u, CMD_READ_RANGE, 13u, &chk_req, sizeof(chk_req), rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   assert(memcmp(rsp + sizeof(n64p_pkt_hdr_t) + 1u, wdata, sizeof(wdata)) == 0);
-  printf("[fw-sim] 8/8 Armed CMD_ERASE_BLOCK, CMD_WRITE_BUF, and read-back verified.
-");
+  printf("[fw-sim] 8/8 Armed CMD_ERASE_BLOCK, CMD_WRITE_BUF, and read-back verified.\n");
   return 0;
 }
