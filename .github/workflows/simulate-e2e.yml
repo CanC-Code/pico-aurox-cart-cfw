@@ -108,11 +108,10 @@ jobs:
       - name: Boot Custom CFW & Factory Auroxin v2.1 on Emulated RP2040 Cortex-M0+ (Renode)
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends wget ca-certificates
           RENODE_VER="1.15.3"
-          wget -q "https://github.com/renode/renode/releases/download/v${RENODE_VER}/renode_${RENODE_VER}_amd64.deb" -O /tmp/renode.deb
-          sudo apt-get install -y /tmp/renode.deb
+          mkdir -p /tmp/renode-portable
+          curl -fsSL "https://github.com/renode/renode/releases/download/v${RENODE_VER}/renode-${RENODE_VER}.linux-portable.tar.gz" | tar -xz -C /tmp/renode-portable --strip-components=1
+          export PATH="/tmp/renode-portable:$PATH"
           python3 "${{ github.workspace }}/tests/sim/run_renode_check.py"
 
       - name: Compile & run Auroxin v2.1 CFW hardware-in-the-loop protocol simulator
