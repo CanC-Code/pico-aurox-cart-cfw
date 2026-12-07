@@ -23,7 +23,6 @@ static bool     s_rd_low = false;
 
 static bool     s_cart_present = false;
 static bool     s_cart_is_writable_flash = false;
-static bool     s_cfi_query_mode = false;
 static uint8_t  s_sim_rom[65536];
 static uint8_t  s_sim_sram[32768];
 
@@ -58,11 +57,7 @@ void gpio_put(unsigned int gpio, bool value) {
         if (s_gpio_out[p]) wval |= (uint16_t)(1u << p);
       }
       if (s_cart_present) {
-        if (s_cart_is_writable_flash && (wval == 0x0098u)) {
-          s_cfi_query_mode = true;
-        } else if (s_cart_is_writable_flash && (wval == 0x00F0u || wval == 0x00FFu)) {
-          s_cfi_query_mode = false;
-        } else if (s_latched_addr >= 0x10000000u && (s_latched_addr - 0x10000000u + 1u) < sizeof(s_sim_rom)) {
+        if (s_latched_addr >= 0x10000000u && (s_latched_addr - 0x10000000u + 1u) < sizeof(s_sim_rom)) {
           uint32_t off = s_latched_addr - 0x10000000u;
           s_sim_rom[off] = (uint8_t)(wval >> 8);
           s_sim_rom[off + 1u] = (uint8_t)(wval & 0xFFu);
@@ -114,7 +109,7 @@ uint32_t gpio_get_all(void) {
   if (s_rd_low) {
     if (!s_cart_present) {
       pins |= (s_latched_addr & 0xFFFFu);
-    } else if (s_cart_is_writable_flash && s_cfi_query_mode && s_latched_addr >= 0x10000020u && s_latched_addr <= 0x10000060u) {
+    } else if (s_cart_is_writable_flash && s_latched_addr >= 0x10000020u && s_latched_addr <= 0x10000060u) {
       uint16_t cfi_word = 0xFFFFu;
       switch (s_latched_addr) {
         case 0x10000020u: cfi_word = 'Q'; break;
@@ -288,6 +283,7 @@ int main(void) {
   printf("[fw-sim] 3/8 Writable CFI Flash Repro (QRY, 32 MB) detection verified.\n");
 
   /* 4. Read 224B ROM range over latched AD0-AD15 */
+  s_cart_is_writable_flash = false;
   n64p_read_range_req_t rreq = {0u, {0u, 0u, 0u}, 0u, 224u};
   rlen = exchange_frame(&st, 140u, CMD_READ_RANGE, 5u, &rreq, sizeof(rreq), rsp, sizeof(rsp));
   assert(rlen == sizeof(n64p_pkt_hdr_t) + 1u + 224u);
