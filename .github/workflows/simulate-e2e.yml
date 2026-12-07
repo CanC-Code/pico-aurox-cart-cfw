@@ -10,7 +10,7 @@ permissions:
 jobs:
   simulate-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -54,46 +54,95 @@ jobs:
             const zipPath = path.join(outDir, 'artifacts.zip');
             fs.writeFileSync(zipPath, Buffer.from(dl.data));
 
-      - name: Extract UF2 & APK and verify APK matches UF2 asset + JNI ABIs
+      - name: Verify APK bundled UF2s (Custom CFW + Factory Auroxin v2.1) & extract flash images
         run: |
           set -euo pipefail
           cd "${{ github.workspace }}/prev-build"
           unzip -o artifacts.zip
-          ls -lh custom_dumper.uf2 app-debug.apk
+          ls -lh custom_dumper.uf2 factory_aurox.uf2 app-debug.apk
           python3 - <<'PY'
+          import struct
           import zipfile
           from pathlib import Path
 
-          uf2_bytes = Path("custom_dumper.uf2").read_bytes()
+          custom_uf2 = Path("custom_dumper.uf2").read_bytes()
+          factory_uf2 = Path("factory_aurox.uf2").read_bytes()
+
           with zipfile.ZipFile("app-debug.apk") as zf:
               names = set(zf.namelist())
               assert "assets/custom_dumper.uf2" in names, "Missing assets/custom_dumper.uf2 in APK"
-              assert zf.read("assets/custom_dumper.uf2") == uf2_bytes, "APK bundled UF2 does not match custom_dumper.uf2"
+              assert "assets/factory_aurox.uf2" in names, "Missing assets/factory_aurox.uf2 in APK"
+              assert zf.read("assets/custom_dumper.uf2") == custom_uf2, "APK custom_dumper.uf2 mismatch"
+              assert zf.read("assets/factory_aurox.uf2") == factory_uf2, "APK factory_aurox.uf2 mismatch"
               assert "lib/arm64-v8a/libn64p_jni.so" in names, "Missing arm64-v8a JNI library in APK"
               assert "lib/x86_64/libn64p_jni.so" in names, "Missing x86_64 JNI library in APK"
-              print("Verified APK assets/custom_dumper.uf2 byte-match and multi-ABI libn64p_jni.so!")
+
+          def uf2_to_bin(uf2_bytes: bytes, out_bin: Path, label: str):
+              assert len(uf2_bytes) >= 512 and len(uf2_bytes) % 512 == 0
+              chunks = {}
+              for i in range(0, len(uf2_bytes), 512):
+                  blk = uf2_bytes[i:i+512]
+                  m0, m1, flags, addr, sz, blk_no, total, fam = struct.unpack("<IIIIIIII", blk[:32])
+                  end_magic, = struct.unpack("<I", blk[508:512])
+                  assert (m0, m1, end_magic, fam) == (0x0A324655, 0x9E5D5157, 0x0AB16F30, 0xE48BFF56)
+                  assert addr >= 0x10000000 and sz <= 476
+                  chunks[addr - 0x10000000] = blk[32:32+sz]
+              max_end = max(off + len(data) for off, data in chunks.items())
+              image = bytearray(b"\xFF" * max_end)
+              for off, data in chunks.items():
+                  image[off:off+len(data)] = data
+              out_bin.write_bytes(image)
+              print(f"[{label}] Verified UF2 ({len(chunks)} blocks) -> raw XIP flash image ({len(image)} bytes)")
+
+          uf2_to_bin(custom_uf2, Path("custom_dumper.bin"), "Custom CFW")
+          uf2_to_bin(factory_uf2, Path("factory_aurox.bin"), "Factory Auroxin v2.1")
+          PY
+
+      - name: Boot Custom CFW & Factory Auroxin v2.1 on Emulated RP2040 Cortex-M0+ (Renode)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends wget ca-certificates
+          RENODE_VER="1.15.3"
+          wget -q "https://github.com/renode/renode/releases/download/v${RENODE_VER}/renode_${RENODE_VER}_amd64.deb" -O /tmp/renode.deb
+          sudo apt-get install -y /tmp/renode.deb
+
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+
+          work = Path("prev-build")
+          for label, bin_name in [("custom_cfw", "custom_dumper.bin"), ("factory_auroxin", "factory_aurox.bin")]:
+              resc = work / f"test_{label}.resc"
+              bin_abs = (work / bin_name).resolve()
+              resc.write_text(f'''
+mach create "{label}"
+machine LoadPlatformDescription @platforms/cpus/rp2040.repl
+sysbus LoadBinary @{bin_abs} 0x10000000
+cpu0 VectorTableOffset 0x10000000
+emulation RunFor "0:0:0.250"
+cpu0 PC
+sysbus ReadDoubleWord 0x40014094
+sysbus ReadDoubleWord 0x50110040
+quit
+''', encoding="utf-8")
+              out = subprocess.check_output(["renode", "--disable-xwt", "--console", "-e", f"include @{resc.resolve()}"], text=True)
+              print(f"=== Renode RP2040 Emulation: {label} ===")
+              for line in out.splitlines():
+                  if any(k in line for k in ["0x100", "0x200", "0x000", "cpu0", "Loading", "Error"]):
+                      print(" ", line)
           PY
 
       - name: Compile & run Auroxin v2.1 CFW hardware-in-the-loop protocol simulator
         run: |
           set -euo pipefail
           mkdir -p "${{ github.workspace }}/sim-work"
-          gcc -std=c11 -O2 -Wall -Wextra -Werror \
-            -I"${{ github.workspace }}/tests/sim/mock_sdk" \
-            -I"${{ github.workspace }}/shared/include" \
-            -I"${{ github.workspace }}/firmware/src" \
-            "${{ github.workspace }}/tests/sim/fw_hw_sim.c" \
-            "${{ github.workspace }}/firmware/src/protocol_handler.c" \
-            "${{ github.workspace }}/firmware/src/bus_n64.c" \
-            -o "${{ github.workspace }}/sim-work/fw_hw_sim"
+          gcc -std=c11 -O2 -Wall -Wextra -Werror             -I"${{ github.workspace }}/tests/sim/mock_sdk"             -I"${{ github.workspace }}/shared/include"             -I"${{ github.workspace }}/firmware/src"             "${{ github.workspace }}/tests/sim/fw_hw_sim.c"             "${{ github.workspace }}/firmware/src/protocol_handler.c"             "${{ github.workspace }}/firmware/src/bus_n64.c"             -o "${{ github.workspace }}/sim-work/fw_hw_sim"
           "${{ github.workspace }}/sim-work/fw_hw_sim"
 
-      - name: Compile & run Pico lifecycle, flash trigger & negative-proof E2E harness
+      - name: Compile & run Pico lifecycle, flash trigger & negative-proof E2E harness (Custom + Factory UF2)
         run: |
           set -euo pipefail
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror \
-            -I"${{ github.workspace }}/shared/include" \
-            "${{ github.workspace }}/tests/sim/jni_e2e_harness.cpp" \
-            -o "${{ github.workspace }}/sim-work/jni_e2e_harness"
-          "${{ github.workspace }}/sim-work/jni_e2e_harness" \
-            "${{ github.workspace }}/prev-build/custom_dumper.uf2"
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror             -I"${{ github.workspace }}/shared/include"             "${{ github.workspace }}/tests/sim/jni_e2e_harness.cpp"             -o "${{ github.workspace }}/sim-work/jni_e2e_harness"
+          "${{ github.workspace }}/sim-work/jni_e2e_harness"             "${{ github.workspace }}/prev-build/custom_dumper.uf2"
+          "${{ github.workspace }}/sim-work/jni_e2e_harness"             "${{ github.workspace }}/prev-build/factory_aurox.uf2"

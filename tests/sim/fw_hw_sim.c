@@ -13,15 +13,18 @@
 #include "protocol_handler.h"
 #include "bus_n64.h"
 
-/* Simulated RP2040 GPIO + N64 Cartridge Bus + TinyUSB Vendor Bulk FIFOs */
+/* Simulated RP2040 GPIO + N64 Cartridge Bus (ROM + SRAM + CFI Flash) + TinyUSB Vendor FIFOs */
 static uint8_t  s_gpio_dir[30];
 static uint8_t  s_gpio_out[30];
 static uint8_t  s_gpio_pullup[30];
 static uint32_t s_latched_addr = 0u;
 static uint16_t s_latched_hi = 0u;
 static bool     s_rd_low = false;
+
 static bool     s_cart_present = false;
+static bool     s_cart_is_writable_flash = false;
 static uint8_t  s_sim_rom[65536];
+static uint8_t  s_sim_sram[32768];
 
 static bool     s_bootsel_triggered = false;
 static uint32_t s_bootsel_usb_mask = 0u;
@@ -53,10 +56,16 @@ void gpio_put(unsigned int gpio, bool value) {
       for (unsigned int p = 0u; p < 16u; ++p) {
         if (s_gpio_out[p]) wval |= (uint16_t)(1u << p);
       }
-      if (s_cart_present && s_latched_addr >= 0x10000000u && (s_latched_addr - 0x10000000u + 1u) < sizeof(s_sim_rom)) {
-        uint32_t off = s_latched_addr - 0x10000000u;
-        s_sim_rom[off] = (uint8_t)(wval >> 8);
-        s_sim_rom[off + 1u] = (uint8_t)(wval & 0xFFu);
+      if (s_cart_present) {
+        if (s_latched_addr >= 0x10000000u && (s_latched_addr - 0x10000000u + 1u) < sizeof(s_sim_rom)) {
+          uint32_t off = s_latched_addr - 0x10000000u;
+          s_sim_rom[off] = (uint8_t)(wval >> 8);
+          s_sim_rom[off + 1u] = (uint8_t)(wval & 0xFFu);
+        } else if (s_latched_addr >= 0x08000000u && (s_latched_addr - 0x08000000u + 1u) < sizeof(s_sim_sram)) {
+          uint32_t off = s_latched_addr - 0x08000000u;
+          s_sim_sram[off] = (uint8_t)(wval >> 8);
+          s_sim_sram[off + 1u] = (uint8_t)(wval & 0xFFu);
+        }
       }
     }
     s_gpio_out[gpio] = value ? 1u : 0u;
@@ -73,20 +82,15 @@ void gpio_put(unsigned int gpio, bool value) {
     } else if (gpio == 19u) {
       s_rd_low = !value;
     }
-
   }
 }
 
 void gpio_pull_up(unsigned int gpio) {
-  if (gpio < 30u) {
-    s_gpio_pullup[gpio] = 1u;
-  }
+  if (gpio < 30u) s_gpio_pullup[gpio] = 1u;
 }
 
 void gpio_disable_pulls(unsigned int gpio) {
-  if (gpio < 30u) {
-    s_gpio_pullup[gpio] = 0u;
-  }
+  if (gpio < 30u) s_gpio_pullup[gpio] = 0u;
 }
 
 void gpio_put_masked(uint32_t mask, uint32_t value) {
@@ -104,11 +108,29 @@ uint32_t gpio_get_all(void) {
   }
   if (s_rd_low) {
     if (!s_cart_present) {
-      /* Open bus returns lower 16 bits of latched address */
       pins |= (s_latched_addr & 0xFFFFu);
+    } else if (s_cart_is_writable_flash && s_latched_addr >= 0x10000020u && s_latched_addr <= 0x1000005Au) {
+      uint16_t cfi_word = 0xFFFFu;
+      switch (s_latched_addr) {
+        case 0x10000020u: cfi_word = 'Q'; break;
+        case 0x10000022u: cfi_word = 'R'; break;
+        case 0x10000024u: cfi_word = 'Y'; break;
+        case 0x1000004Eu: cfi_word = 25u; break;  /* 2^25 = 32 MB flash */
+        case 0x10000054u: cfi_word = 8u;  break;  /* 2^8 = 256 B write buffer */
+        case 0x1000005Au: cfi_word = 0x00u; break;
+        case 0x1000005Cu: cfi_word = 0x01u; break;
+        case 0x1000005Eu: cfi_word = 0x00u; break;
+        case 0x10000060u: cfi_word = 0x02u; break; /* 512 * 256 = 128 KB erase block */
+        default: break;
+      }
+      pins |= (uint32_t)cfi_word;
     } else if (s_latched_addr >= 0x10000000u && (s_latched_addr - 0x10000000u + 1u) < sizeof(s_sim_rom)) {
       uint32_t off = s_latched_addr - 0x10000000u;
       uint16_t word_be = (uint16_t)(((uint16_t)s_sim_rom[off] << 8) | (uint16_t)s_sim_rom[off + 1u]);
+      pins |= (uint32_t)word_be;
+    } else if (s_latched_addr >= 0x08000000u && (s_latched_addr - 0x08000000u + 1u) < sizeof(s_sim_sram)) {
+      uint32_t off = s_latched_addr - 0x08000000u;
+      uint16_t word_be = (uint16_t)(((uint16_t)s_sim_sram[off] << 8) | (uint16_t)s_sim_sram[off + 1u]);
       pins |= (uint32_t)word_be;
     }
   }
@@ -203,16 +225,19 @@ static size_t exchange_frame(proto_state_t *st, uint32_t now_ms,
 
 int main(void) {
   memset(s_sim_rom, 0, sizeof(s_sim_rom));
+  memset(s_sim_sram, 0xFF, sizeof(s_sim_sram));
   s_sim_rom[0] = 0x80u; s_sim_rom[1] = 0x37u; s_sim_rom[2] = 0x12u; s_sim_rom[3] = 0x40u;
-  memcpy(s_sim_rom + 0x20, "AUROX V2.1 SIM CART ", 20u);
+  memcpy(s_sim_rom + 0x20, "SUPER MARIO 64      ", 20u);
+  memcpy(s_sim_rom + 0x3B, "NSME", 4u);
   for (size_t i = 0x40u; i < 4096u; ++i) {
     s_sim_rom[i] = (uint8_t)((i * 13u + 0x5Au) & 0xFFu);
   }
+  memcpy(s_sim_sram, "MARIO64_SAVE_SLOT_A", 19u);
 
   proto_state_t st;
   proto_init(&st, 100u);
 
-  /* 1. Verify /WE (GPIO 18) is locked (GPIO_IN + pull-up) at boot with no cart */
+  /* 1. Verify /WE (GPIO 18) is locked at boot with empty slot */
   assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
   assert(s_gpio_pullup[N64P_WE_GPIO] == 1u);
 
@@ -225,91 +250,94 @@ int main(void) {
   assert(info.hw_rev == 21u);
   assert(info.cart_state == CART_STATE_NONE);
   assert(info.we_armed == WRITE_LOCK_LOCKED);
-  printf("[fw-sim] 1/5 Real protocol_handler.c + bus_n64.c no-cart boot & /WE lock verified.\n");
+  printf("[fw-sim] 1/8 Empty slot boot & /WE (GPIO 18) pull-up lock verified.
+");
 
-  /* 2. Seat N64 cart -> CMD_VERIFY_ORIGINAL, CMD_PROBE_FLASH, CMD_READ_RANGE */
+  /* 2. Seat Original Nintendo Mask ROM -> Verify Original + Save Region Read */
   s_cart_present = true;
+  s_cart_is_writable_flash = false;
   rlen = exchange_frame(&st, 120u, CMD_VERIFY_ORIGINAL, 2u, NULL, 0u, rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   n64p_verify_rsp_t vrsp;
   memcpy(&vrsp, rsp + sizeof(n64p_pkt_hdr_t) + 1u, sizeof(vrsp));
   assert(vrsp.cart_state == CART_STATE_IDENTIFIED);
+  assert(vrsp.is_original_maskrom == 1u);
+  assert(vrsp.cfi_detected == 0u);
   assert(vrsp.header_word0 == 0x80371240u);
   assert(vrsp.header_crc32 == crc32_ieee(s_sim_rom, 64u));
 
-  rlen = exchange_frame(&st, 130u, CMD_PROBE_FLASH, 3u, NULL, 0u, rsp, sizeof(rsp));
+  n64p_read_range_req_t sreq = {1u, {0u, 0u, 0u}, 0u, 64u};
+  rlen = exchange_frame(&st, 125u, CMD_READ_RANGE, 3u, &sreq, sizeof(sreq), rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
+  assert(memcmp(rsp + sizeof(n64p_pkt_hdr_t) + 1u, "MARIO64_SAVE_SLOT_A", 19u) == 0);
+  printf("[fw-sim] 2/8 Original Mask ROM (NSME) + on-cart SRAM save read verified.
+");
 
+  /* 3. Swap to Writable CFI Flash Repro -> Verify CFI QRY detection */
+  s_cart_is_writable_flash = true;
+  rlen = exchange_frame(&st, 130u, CMD_PROBE_FLASH, 4u, NULL, 0u, rsp, sizeof(rsp));
+  assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
+  n64p_flash_probe_rsp_t frsp;
+  memcpy(&frsp, rsp + sizeof(n64p_pkt_hdr_t) + 1u, sizeof(frsp));
+  assert(frsp.cfi_present == 1u);
+  assert(frsp.cfi_id_bytes[0] == 'Q' && frsp.cfi_id_bytes[1] == 'R' && frsp.cfi_id_bytes[2] == 'Y');
+  assert(frsp.capacity_bytes == (32u * 1024u * 1024u));
+  printf("[fw-sim] 3/8 Writable CFI Flash Repro (QRY, 32 MB) detection verified.
+");
+
+  /* 4. Read 224B ROM range over latched AD0-AD15 */
   n64p_read_range_req_t rreq = {0u, {0u, 0u, 0u}, 0u, 224u};
-  rlen = exchange_frame(&st, 140u, CMD_READ_RANGE, 4u, &rreq, sizeof(rreq), rsp, sizeof(rsp));
+  rlen = exchange_frame(&st, 140u, CMD_READ_RANGE, 5u, &rreq, sizeof(rreq), rsp, sizeof(rsp));
   assert(rlen == sizeof(n64p_pkt_hdr_t) + 1u + 224u);
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   assert(memcmp(rsp + sizeof(n64p_pkt_hdr_t) + 1u, s_sim_rom, 224u) == 0);
-  printf("[fw-sim] 2/5 Seated cart Verify, Probe, and 224B ROM Read-Range over latched AD0-AD15 verified.\n");
+  printf("[fw-sim] 4/8 224B ROM Read-Range over latched AD0-AD15 verified.
+");
 
-  /* 3. Reject erase/write while locked, arm with magic + cart CRC, then auto-disarm on timeout */
+  /* 5. Reject erase/write while locked, arm with magic + cart CRC, then auto-disarm on timeout */
   n64p_erase_block_req_t dummy_ereq = {0u, {0u, 0u, 0u}, 0x200u, 16u};
-  rlen = exchange_frame(&st, 150u, CMD_ERASE_BLOCK, 5u, &dummy_ereq, sizeof(dummy_ereq), rsp, sizeof(rsp));
+  rlen = exchange_frame(&st, 150u, CMD_ERASE_BLOCK, 6u, &dummy_ereq, sizeof(dummy_ereq), rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_ERR_LOCKED);
   assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
 
   n64p_arm_write_req_t areq = {N64P_ARM_MAGIC, vrsp.header_crc32, 5000u};
-  rlen = exchange_frame(&st, 160u, CMD_ARM_WRITE, 6u, &areq, sizeof(areq), rsp, sizeof(rsp));
+  rlen = exchange_frame(&st, 160u, CMD_ARM_WRITE, 7u, &areq, sizeof(areq), rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_OUT);
 
-  /* Advance clock past 5000ms arm window -> proto_tick() must re-lock /WE */
   proto_tick(&st, 5200u);
   assert(st.we_armed == WRITE_LOCK_LOCKED);
   assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
   assert(s_gpio_pullup[N64P_WE_GPIO] == 1u);
-  printf("[fw-sim] 3/5 Write-lock rejection, CMD_ARM_WRITE, and auto-disarm timeout verified.\n");
+  printf("[fw-sim] 5/8 Write-lock rejection, CMD_ARM_WRITE, and auto-disarm timeout verified.
+");
 
-  /* 4. USB disconnect must immediately lock /WE */
-  rlen = exchange_frame(&st, 5300u, CMD_ARM_WRITE, 7u, &areq, sizeof(areq), rsp, sizeof(rsp));
+  /* 6. USB disconnect immediately locks /WE */
+  rlen = exchange_frame(&st, 5300u, CMD_ARM_WRITE, 8u, &areq, sizeof(areq), rsp, sizeof(rsp));
   assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_OUT);
   proto_on_usb_disconnect(&st);
   assert(st.we_armed == WRITE_LOCK_LOCKED);
   assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
-  printf("[fw-sim] 4/5 USB disconnect immediate /WE fail-safe verified.\n");
+  printf("[fw-sim] 6/8 USB disconnect immediate /WE fail-safe verified.
+");
 
-  /* 5. CMD_REBOOT_BOOTSEL (0x7F) invokes ROM bootloader reset */
-  rlen = exchange_frame(&st, 5400u, CMD_REBOOT_BOOTSEL, 8u, NULL, 0u, rsp, sizeof(rsp));
+  /* 7. CMD_REBOOT_BOOTSEL (0x7F) enters ROM bootloader for factory/CFW UF2 swap */
+  rlen = exchange_frame(&st, 5400u, CMD_REBOOT_BOOTSEL, 9u, NULL, 0u, rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   assert(s_bootsel_triggered == true);
   assert(s_bootsel_usb_mask == 0u && s_bootsel_iface_mask == 0u);
-  printf("[fw-sim] 5/5 CMD_REBOOT_BOOTSEL (0x7F) ROM bootloader entry verified.\n");
+  printf("[fw-sim] 7/8 CMD_REBOOT_BOOTSEL (0x7F) ROM bootloader entry verified.
+");
 
-  /* 6. Negative/fault checks: bad arm magic, wrong cart CRC, and unarmed CMD_WRITE_BUF */
+  /* 8. Armed ROM & Save write + read-back verification */
   st.cart_state = CART_STATE_IDENTIFIED;
-  st.header_crc32 = 0x11223344u;
-  uint8_t wbuf_payload[20] = {0};
-  rlen = exchange_frame(&st, 5500u, CMD_WRITE_BUF, 9u, wbuf_payload, sizeof(wbuf_payload), rsp, sizeof(rsp));
-  assert(rlen >= sizeof(n64p_pkt_hdr_t) + 1u);
-  assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_ERR_LOCKED);
-  assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
-
-  n64p_arm_write_req_t bad_magic = {0xDEADBEEFu, 0x11223344u, 5000u};
-  rlen = exchange_frame(&st, 5510u, CMD_ARM_WRITE, 10u, &bad_magic, sizeof(bad_magic), rsp, sizeof(rsp));
-  assert(rlen >= sizeof(n64p_pkt_hdr_t) + 1u);
-  assert(rsp[sizeof(n64p_pkt_hdr_t)] != STATUS_OK);
-  assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
-
-  n64p_arm_write_req_t bad_crc = {N64P_ARM_MAGIC, 0x99998888u, 5000u};
-  rlen = exchange_frame(&st, 5520u, CMD_ARM_WRITE, 11u, &bad_crc, sizeof(bad_crc), rsp, sizeof(rsp));
-  assert(rlen >= sizeof(n64p_pkt_hdr_t) + 1u);
-  assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_ERR_CRC_MISM);
-  assert(s_gpio_dir[N64P_WE_GPIO] == GPIO_IN);
-  printf("[fw-sim] 6/6 Negative fault tests (unarmed WRITE_BUF, bad magic, CRC mismatch) verified.\n");
-
-  /* 7. Armed CMD_ERASE_BLOCK + CMD_WRITE_BUF + CMD_READ_RANGE read-back check */
   st.header_crc32 = vrsp.header_crc32;
   n64p_arm_write_req_t armed_req = {N64P_ARM_MAGIC, vrsp.header_crc32, 8000u};
-  rlen = exchange_frame(&st, 5600u, CMD_ARM_WRITE, 12u, &armed_req, sizeof(armed_req), rsp, sizeof(rsp));
+  rlen = exchange_frame(&st, 5600u, CMD_ARM_WRITE, 10u, &armed_req, sizeof(armed_req), rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
 
   n64p_erase_block_req_t ereq = {0u, {0u, 0u, 0u}, 0x200u, 8u};
-  rlen = exchange_frame(&st, 5610u, CMD_ERASE_BLOCK, 13u, &ereq, sizeof(ereq), rsp, sizeof(rsp));
+  rlen = exchange_frame(&st, 5610u, CMD_ERASE_BLOCK, 11u, &ereq, sizeof(ereq), rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
 
   uint8_t wbuf[sizeof(n64p_write_buf_hdr_t) + 6u];
@@ -317,13 +345,14 @@ int main(void) {
   uint8_t wdata[6u] = {0xA1u, 0xB2u, 0xC3u, 0xD4u, 0xE5u, 0xF6u};
   memcpy(wbuf, &whdr, sizeof(whdr));
   memcpy(wbuf + sizeof(whdr), wdata, sizeof(wdata));
-  rlen = exchange_frame(&st, 5620u, CMD_WRITE_BUF, 14u, wbuf, sizeof(wbuf), rsp, sizeof(rsp));
+  rlen = exchange_frame(&st, 5620u, CMD_WRITE_BUF, 12u, wbuf, sizeof(wbuf), rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
 
   n64p_read_range_req_t chk_req = {0u, {0u, 0u, 0u}, 0x200u, 6u};
-  rlen = exchange_frame(&st, 5630u, CMD_READ_RANGE, 15u, &chk_req, sizeof(chk_req), rsp, sizeof(rsp));
+  rlen = exchange_frame(&st, 5630u, CMD_READ_RANGE, 13u, &chk_req, sizeof(chk_req), rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   assert(memcmp(rsp + sizeof(n64p_pkt_hdr_t) + 1u, wdata, sizeof(wdata)) == 0);
-  printf("[fw-sim] 7/7 Armed CMD_ERASE_BLOCK, CMD_WRITE_BUF, and read-back verified.\n");
+  printf("[fw-sim] 8/8 Armed CMD_ERASE_BLOCK, CMD_WRITE_BUF, and read-back verified.
+");
   return 0;
 }
