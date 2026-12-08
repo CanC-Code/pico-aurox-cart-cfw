@@ -674,7 +674,8 @@ uint8_t bus_n64_write_buf(bool we_armed, uint8_t region,
       return STATUS_ERR_BAD_REQ;
     }
     for (uint16_t off = 0u; off < len; off = (uint16_t)(off + 128u)) {
-      uint16_t chunk = (uint16_t)((len - off > 128u) ? 128u : (len - off));
+      uint16_t rem = (uint16_t)(len - off);
+      uint16_t chunk = (rem > 128u) ? 128u : rem;
       flashram_write_page128(offset + off, &src[off], chunk, remap);
     }
     issue_read_array_reset(remap);
