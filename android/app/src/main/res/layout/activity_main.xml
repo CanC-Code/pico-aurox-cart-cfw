@@ -53,7 +53,7 @@
         android:insetBottom="0dp"
         android:maxLines="1"
         android:paddingHorizontal="12dp"
-        android:text="? Guide"
+        android:text="Guide"
         android:textSize="12sp"
         app:cornerRadius="10dp" />
 
