@@ -1422,6 +1422,28 @@ class MainActivity : AppCompatActivity() {
         }
       }
     }
+
+    txtNextStepHint.text = "${txtNextStepHint.text}\nStatus: $lastActionText"
+
+    val hasReader = vendorCount > 0
+    val canReadCart = hasReader && cartIdentified
+    val isWritableCart = canReadCart && cartMediaCategory != "ORIGINAL"
+    fun setActionReady(viewId: Int, ready: Boolean) {
+      findViewById<View>(viewId)?.apply {
+        isEnabled = ready
+        alpha = if (ready) 1.0f else 0.45f
+      }
+    }
+    setActionReady(R.id.btnInspectCart, hasReader)
+    setActionReady(R.id.btnVerifyOriginal, hasReader)
+    setActionReady(R.id.btnProbeFlash, hasReader)
+    setActionReady(R.id.btnDumpRom, canReadCart)
+    setActionReady(R.id.btnDumpSave, canReadCart)
+    setActionReady(R.id.btnConfirmIntent, isWritableCart)
+    setActionReady(R.id.btnArmWrite, isWritableCart && twoStepConfirmed)
+    setActionReady(R.id.btnDisarmWrite, weArmed)
+    setActionReady(R.id.btnFlashRom, isWritableCart && weArmed && selectedRomBytesData != null)
+    setActionReady(R.id.btnFlashSave, canReadCart && weArmed && selectedSaveBytesData != null)
   }
   private fun appendLog(line: String) {
     val stamp = timeFmt.format(Date())
