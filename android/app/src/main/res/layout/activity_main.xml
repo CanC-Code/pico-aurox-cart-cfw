@@ -150,7 +150,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:lineSpacingExtra="3dp"
-            android:text="1. Flash Pico Firmware (Remove Cart First)&#10;Hold BOOTSEL on the Pico while plugging in USB OTG, then open Firmware → Flash CFW. Tap Restore Factory anytime to revert to stock Auroxin v2.1.&#10;&#10;2. Auto-Inspect Cartridge (Read-Only)&#10;Seat an N64 Game Pak and connect USB OTG. The app automatically detects Mask ROM vs. Writable Flash Repro, decodes Title/Region/CIC, and selects the matching ROM size and save chip.&#10;&#10;3. Dump ROM &amp; Save (SHA-256)&#10;Tap Dump ROM or Dump Save to export verified backups with timestamps and .sha256 sidecars to Downloads/PicoAuroxCartCFW.&#10;&#10;4. Guarded Repro / Save Write (/WE GPIO 18)&#10;Select a .z64/.bin or save file, complete Step 1 · Verify Backup &amp; Confirm, then Step 2 · Arm /WE before flashing."
+            android:text="1. Flash Pico Firmware (Remove Cart First)&#10;Hold BOOTSEL on the Pico while plugging in USB OTG, then open Firmware → Flash CFW. Tap Restore Factory anytime to revert to stock Auroxin v2.1.&#10;&#10;2. Auto-Inspect Cartridge (Read-Only)&#10;Seat an N64 Game Pak and connect USB OTG. The app automatically detects Mask ROM vs. Writable Flash Repro, decodes Title/Region/CIC, and selects the matching ROM size and save chip.&#10;&#10;3. Dump ROM &amp; Save (SHA-256)&#10;Tap Dump ROM or Dump Save to export verified backups with timestamps and .sha256 sidecars to Downloads/PicoAuroxCartCFW.&#10;&#10;4. Guarded Repro / Save Write (/WE GPIO 18)&#10;Write saves (.sra/.eep/.fla) to original or repro carts, or select a .z64/.bin for repros: complete Step 1 · Verify Backup &amp; Confirm, then Step 2 · Arm /WE before writing."
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
       </LinearLayout>
@@ -823,7 +823,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="3 · GUARDED CARTRIDGE FLASH (/WE GPIO 18)"
+            android:text="3 · GUARDED SAVE WRITE &amp; REPRO FLASH (/WE GPIO 18)"
             android:textColor="@color/status_warn_fg"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -832,7 +832,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="For writable flash repro carts &amp; saves. Requires a verified SHA-256 backup + audited CRC32 + 2-step /WE unlock."
+            android:text="Write saves (.sra/.eep/.fla) to original or repro carts, or flash ROMs to writable repros. Requires verified backup + CRC32 + 2-step /WE unlock."
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -979,7 +979,7 @@
               android:insetTop="0dp"
               android:insetBottom="0dp"
               android:maxLines="1"
-              android:text="Flash Save"
+              android:text="Write Save to Cart"
               android:textSize="12.5sp"
               app:cornerRadius="10dp" />
         </LinearLayout>
