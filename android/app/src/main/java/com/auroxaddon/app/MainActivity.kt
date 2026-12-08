@@ -1434,7 +1434,9 @@ class MainActivity : AppCompatActivity() {
         alpha = if (ready) 1.0f else 0.45f
       }
     }
+    setActionReady(R.id.btnQueryInfo, hasReader)
     setActionReady(R.id.btnVerifyCart, hasReader)
+    setActionReady(R.id.btnDumpHeader, canReadCart)
     setActionReady(R.id.btnProbeFlash, hasReader)
     setActionReady(R.id.btnDumpSave, canReadCart)
     setActionReady(R.id.btnStageBackupAndConfirm, isWritableCart)

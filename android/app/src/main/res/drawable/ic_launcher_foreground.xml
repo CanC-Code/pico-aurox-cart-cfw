@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Cartridge Outer Shell -->
+    <path
+        android:fillColor="#1E293B"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.2"
+        android:pathData="M31,34 C31,29 41,26 54,26 C67,26 77,29 77,34 L77,73 C77,75 75,77 73,77 L35,77 C33,77 31,75 31,73 Z" />
+    <!-- Top Ridge Notch -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M43,27 L65,27 L63,31 L45,31 Z" />
+    <!-- Game Pak Label -->
+    <path
+        android:fillColor="#0F172A"
+        android:strokeColor="#60A5FA"
+        android:strokeWidth="1.4"
+        android:pathData="M38,37 L70,37 L70,63 L38,63 Z" />
+    <!-- Label Accent Bars -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M42,42 L60,42 L60,45 L42,45 Z" />
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M42,48 L55,48 L55,50.5 L42,50.5 Z" />
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M42,53 L52,53 L52,55.5 L42,55.5 Z" />
+    <!-- /WE Safe Green Indicator LED -->
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M64,56 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+    <!-- Cartridge Edge Connector -->
+    <path
+        android:fillColor="#0B1220"
+        android:strokeColor="#334155"
+        android:strokeWidth="1.2"
+        android:pathData="M36,77 L72,77 L72,83 L36,83 Z" />
+    <!-- Gold Edge Pins -->
+    <path
+        android:strokeColor="#FBBF24"
+        android:strokeWidth="1.8"
+        android:pathData="M40,78 v4 M44,78 v4 M48,78 v4 M52,78 v4 M56,78 v4 M60,78 v4 M64,78 v4 M68,78 v4" />
+</vector>
