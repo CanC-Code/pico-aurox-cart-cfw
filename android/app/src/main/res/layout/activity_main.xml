@@ -150,13 +150,17 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:lineSpacingExtra="3dp"
-            android:text="1. Flash Pico Firmware (No Cart): Remove any N64 cartridge, hold BOOTSEL on the Pico while connecting USB, then tap Firmware → Flash CFW. Use Restore Factory anytime to revert to stock Auroxin v2.1.
+            android:text="1. Flash Pico Firmware (Remove Cart First)
+Hold BOOTSEL on the Pico while plugging in USB OTG, then open Firmware → Flash CFW. Tap Restore Factory anytime to revert to stock Auroxin v2.1.
 
-2. Auto-Inspect Cartridge: Seat an N64 Game Pak into the Auroxin slot and connect USB OTG. The app automatically detects whether a cartridge is seated, identifies Original Mask ROM vs. Writable Flash Repro, decodes the Game Title/Region/CIC, and checks save data.
+2. Auto-Inspect Cartridge (Read-Only)
+Seat an N64 Game Pak and connect USB OTG. The app automatically detects Mask ROM vs. Writable Flash Repro, decodes Title/Region/CIC, and selects the matching ROM size and save chip.
 
-3. Dump ROM &amp; Save: Select the cartridge size (e.g. 8 MB for Super Mario 64, 32 MB for Zelda OoT/MM) and tap Dump ROM or Dump Save. Backups export to Downloads/PicoAuroxCartCFW with timestamps and .sha256 sidecars.
+3. Dump ROM &amp; Save (SHA-256)
+Tap Dump ROM or Dump Save to export verified backups with timestamps and .sha256 sidecars to Downloads/PicoAuroxCartCFW.
 
-4. Flash Repro / Save (/WE Guard): Writing requires a verified backup first, followed by Step 1 · Verify Backup &amp; Confirm and Step 2 · Arm /WE (GPIO 18)."
+4. Guarded Repro / Save Write (/WE GPIO 18)
+Select a .z64/.bin or save file, complete Step 1 · Verify Backup &amp; Confirm, then Step 2 · Arm /WE before flashing."
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
       </LinearLayout>
@@ -634,6 +638,7 @@
         <!-- Hidden legacy summary mirror -->
         <TextView
             android:id="@+id/statusText"
+            android:visibility="gone"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:visibility="gone" />
