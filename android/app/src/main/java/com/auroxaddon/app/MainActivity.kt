@@ -321,6 +321,7 @@ class MainActivity : AppCompatActivity() {
     progressBar = findViewById(R.id.progressBar)
     btnCancelOp = findViewById(R.id.btnCancelOp)
     statusText = findViewById(R.id.statusText)
+    statusText.visibility = View.GONE
     txtTileUsb = findViewById(R.id.txtTileUsb)
     txtTileCart = findViewById(R.id.txtTileCart)
     txtTileFirmware = findViewById(R.id.txtTileFirmware)
