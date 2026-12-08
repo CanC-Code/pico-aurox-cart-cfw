@@ -30,7 +30,7 @@
           android:maxLines="1"
           android:text="Pico Aurox Cart CFW"
           android:textColor="@color/text_primary"
-          android:textSize="20sp"
+          android:textSize="18sp"
           android:textStyle="bold" />
 
       <TextView
@@ -190,7 +190,10 @@
       android:background="@color/bg_canvas"
       app:tabGravity="fill"
       app:tabIndicatorColor="@color/accent_primary"
-      app:tabMode="scrollable"
+      app:tabMode="fixed"
+      app:tabPaddingStart="4dp"
+      app:tabPaddingEnd="4dp"
+      app:tabTextAppearance="@style/TextAppearance.Material3.LabelSmall"
       app:tabSelectedTextColor="@color/text_primary"
       app:tabTextColor="@color/text_secondary" />
 
