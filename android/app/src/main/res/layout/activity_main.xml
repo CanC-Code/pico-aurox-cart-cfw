@@ -640,8 +640,7 @@ Select a .z64/.bin or save file, complete Step 1 · Verify Backup &amp; Confirm,
             android:id="@+id/statusText"
             android:visibility="gone"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:visibility="gone" />
+            android:layout_height="wrap_content" />
 
         <LinearLayout
             android:layout_width="match_parent"
