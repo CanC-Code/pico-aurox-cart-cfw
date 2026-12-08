@@ -315,15 +315,32 @@ jobs:
           fi
           ls -lh "$WRAPPER_DIR/" || true
 
+      - name: Decode release keystore
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/aurox-release.jks"
+          chmod 600 "$RUNNER_TEMP/aurox-release.jks"
+
       - name: Build Android APK
         shell: bash
+        env:
+          AUROX_KEYSTORE_PATH: ${{ runner.temp }}/aurox-release.jks
+          AUROX_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          AUROX_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          AUROX_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
           LOG_FILE="$GITHUB_WORKSPACE/build.log"
           : > "$LOG_FILE"
           if [ -f "$GITHUB_WORKSPACE/android/gradlew" ]; then
             chmod +x "$GITHUB_WORKSPACE/android/gradlew"
-            (cd "$GITHUB_WORKSPACE/android" && ./gradlew assembleDebug --no-build-cache --rerun-tasks --stacktrace) 2>&1 | tee -a "$LOG_FILE"
+            TASKS="assembleDebug"
+            if [ -f "$AUROX_KEYSTORE_PATH" ]; then
+              TASKS="assembleDebug assembleRelease"
+            fi
+            (cd "$GITHUB_WORKSPACE/android" && ./gradlew $TASKS --no-build-cache --rerun-tasks --stacktrace) 2>&1 | tee -a "$LOG_FILE"
             find "$GITHUB_WORKSPACE/android/app/build/outputs/apk" -name "*.apk" -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
             APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1 || true)
             if [ -n "$APKSIGNER" ]; then
@@ -334,6 +351,11 @@ jobs:
           else
             echo "android/gradlew not added yet; skipping Gradle APK build step." | tee -a "$LOG_FILE"
           fi
+
+      - name: Wipe release keystore
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/aurox-release.jks"
 
       - name: Upload build log
         if: always()

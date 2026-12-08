@@ -20,9 +20,25 @@ android {
     versionName = "0.3.0-rc1"
   }
 
+  signingConfigs {
+    create("release") {
+      val ksPath = System.getenv("AUROX_KEYSTORE_PATH")
+      if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+        storeFile = file(ksPath)
+        storePassword = System.getenv("AUROX_KEYSTORE_PASSWORD")
+        keyAlias = System.getenv("AUROX_KEY_ALIAS")
+        keyPassword = System.getenv("AUROX_KEY_PASSWORD")
+      }
+    }
+  }
+
   buildTypes {
     release {
       isMinifyEnabled = false
+      val relCfg = signingConfigs.findByName("release")
+      if (relCfg?.storeFile != null) {
+        signingConfig = relCfg
+      }
     }
   }
 
