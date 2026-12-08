@@ -11,6 +11,21 @@ extern "C" {
 
 #define N64P_WRITE_BUF_MAX_BYTES 256u
 
+enum {
+  N64P_REGION_ROM      = 0u,
+  N64P_REGION_SRAM     = 1u,
+  N64P_REGION_EEPROM   = 2u,
+  N64P_REGION_FLASHRAM = 3u,
+};
+
+enum {
+  N64P_SAVE_NONE        = 0u,
+  N64P_SAVE_EEPROM_4K   = 1u,
+  N64P_SAVE_EEPROM_16K  = 2u,
+  N64P_SAVE_SRAM_32K    = 3u,
+  N64P_SAVE_FLASHRAM_1M = 4u,
+};
+
 typedef struct __attribute__((packed)) n64p_verify_rsp_s {
   uint8_t  cart_state;
   uint8_t  is_original_maskrom;
@@ -33,21 +48,21 @@ typedef struct __attribute__((packed)) n64p_flash_probe_rsp_s {
 } n64p_flash_probe_rsp_t;
 
 typedef struct __attribute__((packed)) n64p_read_range_req_s {
-  uint8_t  region; /* 0 = ROM, 1 = SAVE */
+  uint8_t  region; /* 0 = ROM, 1 = SRAM, 2 = EEPROM, 3 = FlashRAM */
   uint8_t  reserved[3];
   uint32_t offset;
   uint32_t length;
 } n64p_read_range_req_t;
 
 typedef struct __attribute__((packed)) n64p_erase_block_req_s {
-  uint8_t  region; /* 0 = ROM, 1 = SAVE */
+  uint8_t  region; /* 0 = ROM, 1 = SRAM, 2 = EEPROM, 3 = FlashRAM */
   uint8_t  reserved[3];
   uint32_t block_offset;
   uint32_t block_size;
 } n64p_erase_block_req_t;
 
 typedef struct __attribute__((packed)) n64p_write_buf_hdr_s {
-  uint8_t  region; /* 0 = ROM, 1 = SAVE */
+  uint8_t  region; /* 0 = ROM, 1 = SRAM, 2 = EEPROM, 3 = FlashRAM */
   uint8_t  reserved[3];
   uint32_t offset;
   uint32_t length;

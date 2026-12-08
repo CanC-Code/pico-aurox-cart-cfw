@@ -5,24 +5,27 @@
 #include "hardware/gpio.h"
 
 enum {
-  N64_RD_GPIO        = 19u,
-  N64_CIC_DCLK_GPIO  = 20u,
-  N64_CIC_DIO_GPIO   = 21u,
-  N64_COLD_RST_GPIO  = 22u,
-  N64_EEPROM_DAT_PIN = 24u,
-  N64_EEPROM_CLK_PIN = 25u,
-  N64_ALEL_INIT_GPIO = 17u,
-  N64_ALEH_INIT_GPIO = 28u,
-  N64_ALEL_PI_GPIO   = 16u,
-  N64_ALEH_PI_GPIO   = 17u,
-  N64_HDR_MAGIC_BE   = 0x80371240u,
-  N64_DEFAULT_BLK_SZ = 4096u,
+  N64_RD_GPIO          = 19u,
+  N64_CIC_DCLK_GPIO    = 20u,
+  N64_CIC_DIO_GPIO     = 21u,
+  N64_COLD_RST_GPIO    = 22u,
+  N64_EEPROM_DAT_PIN   = 24u,
+  N64_EEPROM_CLK_PIN   = 25u,
+  N64_ALEL_INIT_GPIO   = 17u,
+  N64_ALEH_INIT_GPIO   = 28u,
+  N64_ALEL_PI_GPIO     = 16u,
+  N64_ALEH_PI_GPIO     = 17u,
+  N64_HDR_MAGIC_BE     = 0x80371240u,
+  N64_DEFAULT_BLK_SZ   = 4096u,
+  N64_FLASHRAM_BASE    = 0x08000000u,
+  N64_FLASHRAM_CMD     = 0x08010000u,
 };
 
 typedef struct bus_cache_s {
   bool     has_cached_probe;
   uint8_t  remap_pi;
   uint8_t  last_cart_state;
+  uint8_t  save_type_hint;
   uint32_t last_header_word0;
   uint32_t last_header_crc32;
   uint8_t  cfi_present;
@@ -102,38 +105,41 @@ static void latch_address_32(uint32_t addr, bool remap_pi) {
   gpio_set_dir(aleh_pin, GPIO_OUT);
   gpio_put(aleh_pin, false);
 
-  /* Upper 16-bit address word on ALEH */
+  /* Latch upper 16 bits on ALE_H falling edge */
   set_ad_bus_output((uint16_t)(addr >> 16));
   gpio_put(aleh_pin, true);
-  busy_wait_us(1u);
+  busy_wait_us_32(1u);
   gpio_put(aleh_pin, false);
+  busy_wait_us_32(1u);
 
-  /* Lower 16-bit address word on ALEL */
+  /* Latch lower 16 bits on ALE_L falling edge */
   set_ad_bus_output((uint16_t)(addr & 0xFFFFu));
   gpio_put(alel_pin, true);
-  busy_wait_us(1u);
+  busy_wait_us_32(1u);
   gpio_put(alel_pin, false);
-
-  set_ad_bus_input();
+  busy_wait_us_32(1u);
 }
 
 static uint16_t read_word16_at(uint32_t addr, bool remap_pi) {
   latch_address_32(addr, remap_pi);
+  set_ad_bus_input();
+
   gpio_put(N64_RD_GPIO, false);
-  busy_wait_us(1u);
+  busy_wait_us_32(1u);
   uint16_t val = (uint16_t)(gpio_get_all() & 0xFFFFu);
   gpio_put(N64_RD_GPIO, true);
   return val;
 }
 
-static void write_word16_at(uint32_t addr, uint16_t word, bool remap_pi) {
+static void write_word16_at(uint32_t addr, uint16_t val, bool remap_pi) {
+  /* Never assert /RD while driving /WE */
   gpio_put(N64_RD_GPIO, true);
   latch_address_32(addr, remap_pi);
-  set_ad_bus_output(word);
+  set_ad_bus_output(val);
+
   gpio_put(N64P_WE_GPIO, false);
-  busy_wait_us(2u);
+  busy_wait_us_32(1u);
   gpio_put(N64P_WE_GPIO, true);
-  busy_wait_us(1u);
   set_ad_bus_input();
 }
 
@@ -143,14 +149,202 @@ static uint32_t read_word32_at(uint32_t addr, bool remap_pi) {
   return (((uint32_t)hi) << 16) | (uint32_t)lo;
 }
 
+static void write_word32_at(uint32_t addr, uint32_t val, bool remap_pi) {
+  write_word16_at(addr, (uint16_t)(val >> 16), remap_pi);
+  write_word16_at(addr + 2u, (uint16_t)(val & 0xFFFFu), remap_pi);
+}
+
 static void issue_read_array_reset(bool remap_pi) {
-  /* Return flash/cartridge bus to read-array mode before releasing to safe idle */
   (void)read_word16_at(0x10000000u, remap_pi);
   release_bus_to_safe_idle();
 }
 
+/* =========================================================================
+ * Joybus 1-Wire Serial EEPROM Protocol (GPIO 24 Data, GPIO 25 Clock)
+ * ========================================================================= */
+static void joybus_init_idle(void) {
+  gpio_init(N64_EEPROM_CLK_PIN);
+  gpio_set_dir(N64_EEPROM_CLK_PIN, GPIO_OUT);
+  gpio_put(N64_EEPROM_CLK_PIN, true);
+
+  gpio_init(N64_EEPROM_DAT_PIN);
+  gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
+  gpio_pull_up(N64_EEPROM_DAT_PIN);
+}
+
+static void joybus_send_bit(bool bit) {
+  gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_OUT);
+  gpio_put(N64_EEPROM_DAT_PIN, false);
+  if (bit) {
+    busy_wait_us_32(1u);
+    gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
+    busy_wait_us_32(3u);
+  } else {
+    busy_wait_us_32(3u);
+    gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
+    busy_wait_us_32(1u);
+  }
+}
+
+static void joybus_send_byte(uint8_t byte) {
+  for (int i = 7; i >= 0; i--) {
+    joybus_send_bit(((byte >> i) & 1u) != 0u);
+  }
+}
+
+static void joybus_send_stop(void) {
+  gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_OUT);
+  gpio_put(N64_EEPROM_DAT_PIN, false);
+  busy_wait_us_32(1u);
+  gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
+  busy_wait_us_32(2u);
+}
+
+static bool joybus_recv_bit(bool *out_bit) {
+  uint32_t timeout = 200u;
+  while (gpio_get(N64_EEPROM_DAT_PIN) && timeout > 0u) {
+    busy_wait_us_32(1u);
+    timeout--;
+  }
+  if (timeout == 0u) {
+    return false;
+  }
+  busy_wait_us_32(2u);
+  *out_bit = gpio_get(N64_EEPROM_DAT_PIN);
+  timeout = 200u;
+  while (!gpio_get(N64_EEPROM_DAT_PIN) && timeout > 0u) {
+    busy_wait_us_32(1u);
+    timeout--;
+  }
+  return (timeout > 0u);
+}
+
+static bool joybus_recv_bytes(uint8_t *dst, size_t len) {
+  gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
+  gpio_pull_up(N64_EEPROM_DAT_PIN);
+  for (size_t idx = 0u; idx < len; idx++) {
+    uint8_t val = 0u;
+    for (int b = 7; b >= 0; b--) {
+      bool bit = false;
+      if (!joybus_recv_bit(&bit)) {
+        return false;
+      }
+      if (bit) {
+        val |= (uint8_t)(1u << b);
+      }
+    }
+    dst[idx] = val;
+  }
+  bool stop_bit = false;
+  (void)joybus_recv_bit(&stop_bit);
+  return true;
+}
+
+static uint8_t eeprom_probe_type(void) {
+  joybus_init_idle();
+  joybus_send_byte(0x00u);
+  joybus_send_stop();
+  uint8_t id[3] = {0u, 0u, 0u};
+  if (!joybus_recv_bytes(id, sizeof(id))) {
+    return N64P_SAVE_NONE;
+  }
+  if (id[0] == 0x00u && id[1] == 0x80u) {
+    return N64P_SAVE_EEPROM_4K;
+  }
+  if (id[0] == 0x00u && id[1] == 0xC0u) {
+    return N64P_SAVE_EEPROM_16K;
+  }
+  return N64P_SAVE_NONE;
+}
+
+static bool eeprom_read_block8(uint8_t block_idx, uint8_t out_block[8]) {
+  joybus_init_idle();
+  joybus_send_byte(0x04u);
+  joybus_send_byte(block_idx);
+  joybus_send_stop();
+  return joybus_recv_bytes(out_block, 8u);
+}
+
+static bool eeprom_write_block8(uint8_t block_idx, const uint8_t in_block[8]) {
+  joybus_init_idle();
+  joybus_send_byte(0x05u);
+  joybus_send_byte(block_idx);
+  for (size_t i = 0u; i < 8u; i++) {
+    joybus_send_byte(in_block[i]);
+  }
+  joybus_send_stop();
+  uint8_t ack = 0xFFu;
+  if (!joybus_recv_bytes(&ack, 1u)) {
+    return false;
+  }
+  busy_wait_ms(12u);
+  return (ack == 0x00u);
+}
+
+/* =========================================================================
+ * N64 1-Mbit FlashRAM Protocol (0x08000000 Data / 0x08010000 Command)
+ * ========================================================================= */
+static bool flashram_probe_present(bool remap_pi) {
+  gpio_init(N64P_WE_GPIO);
+  gpio_set_dir(N64P_WE_GPIO, GPIO_OUT);
+  gpio_put(N64P_WE_GPIO, true);
+
+  write_word32_at(N64_FLASHRAM_CMD, 0xE1000000u, remap_pi);
+  busy_wait_us_32(10u);
+  uint32_t st = read_word32_at(N64_FLASHRAM_BASE, remap_pi);
+  write_word32_at(N64_FLASHRAM_CMD, 0xF0000000u, remap_pi);
+  release_bus_to_safe_idle();
+
+  return (st == 0x11118001u || (st >> 16) == 0x00C2u || (st >> 16) == 0x0032u);
+}
+
+static void flashram_read_bytes(uint32_t offset, uint8_t *dst, uint16_t len, bool remap_pi) {
+  /* FlashRAM reads return 16-bit halfwords at half-address offsets */
+  uint16_t i = 0u;
+  while ((uint16_t)(i + 1u) < len) {
+    uint32_t phys = N64_FLASHRAM_BASE + ((offset + i) >> 1) * 2u;
+    uint16_t w = read_word16_at(phys, remap_pi);
+    dst[i] = (uint8_t)(w >> 8);
+    dst[i + 1u] = (uint8_t)(w & 0xFFu);
+    i = (uint16_t)(i + 2u);
+  }
+  if (i < len) {
+    uint32_t phys = N64_FLASHRAM_BASE + ((offset + i) >> 1) * 2u;
+    uint16_t w = read_word16_at(phys, remap_pi);
+    dst[i] = (uint8_t)(w >> 8);
+  }
+}
+
+static void flashram_erase_sector(uint32_t sector_offset, bool remap_pi) {
+  uint32_t page = (sector_offset / 128u) & 0xFFFFu;
+  write_word32_at(N64_FLASHRAM_CMD, 0x4B000000u | page, remap_pi);
+  write_word32_at(N64_FLASHRAM_CMD, 0x78000000u, remap_pi);
+  write_word32_at(N64_FLASHRAM_CMD, 0xD2000000u, remap_pi);
+  busy_wait_ms(15u);
+  write_word32_at(N64_FLASHRAM_CMD, 0xF0000000u, remap_pi);
+}
+
+static void flashram_write_page128(uint32_t offset, const uint8_t *src, uint16_t len, bool remap_pi) {
+  uint8_t page_buf[128u];
+  memset(page_buf, 0xFF, sizeof(page_buf));
+  uint16_t copy_len = (len > 128u) ? 128u : len;
+  memcpy(page_buf, src, copy_len);
+
+  write_word32_at(N64_FLASHRAM_CMD, 0xB4000000u, remap_pi);
+  for (uint16_t i = 0u; i < 128u; i += 2u) {
+    uint16_t w = (uint16_t)(((uint16_t)page_buf[i] << 8) | (uint16_t)page_buf[i + 1u]);
+    write_word16_at(N64_FLASHRAM_BASE + i, w, remap_pi);
+  }
+  uint32_t page = (offset / 128u) & 0xFFFFu;
+  write_word32_at(N64_FLASHRAM_CMD, 0xA5000000u | page, remap_pi);
+  write_word32_at(N64_FLASHRAM_CMD, 0xD2000000u, remap_pi);
+  busy_wait_ms(5u);
+  write_word32_at(N64_FLASHRAM_CMD, 0xF0000000u, remap_pi);
+}
+
 void bus_n64_init_safe(void) {
   release_bus_to_safe_idle();
+  joybus_init_idle();
 
   gpio_init(N64_CIC_DCLK_GPIO);
   gpio_set_dir(N64_CIC_DCLK_GPIO, GPIO_IN);
@@ -199,9 +393,9 @@ void bus_n64_probe_cart_state(uint8_t *out_cart_state,
     s_bus_cache.last_header_word0 = w0;
     s_bus_cache.last_header_crc32 = crc;
   } else {
-    /* Do not block or halt on missing/unrecognized cart; report CART_STATE_NONE */
     s_bus_cache.remap_pi = 0u;
     s_bus_cache.last_cart_state = CART_STATE_NONE;
+    s_bus_cache.save_type_hint = N64P_SAVE_NONE;
     s_bus_cache.last_header_word0 = 0u;
     s_bus_cache.last_header_crc32 = 0u;
   }
@@ -241,6 +435,19 @@ uint8_t bus_n64_verify_original(n64p_verify_rsp_t *out_rsp) {
   issue_read_array_reset(remap);
   out_rsp->is_original_maskrom = (after_reset == (uint16_t)(w0 >> 16)) ? 1u : 0u;
   out_rsp->cfi_detected = s_bus_cache.cfi_present;
+
+  /* Auto-detect on-cartridge save hardware (EEPROM -> FlashRAM -> SRAM) */
+  uint8_t eep = eeprom_probe_type();
+  if (eep != N64P_SAVE_NONE) {
+    s_bus_cache.save_type_hint = eep;
+  } else if (flashram_probe_present(remap)) {
+    s_bus_cache.save_type_hint = N64P_SAVE_FLASHRAM_1M;
+  } else {
+    uint16_t sram_w = read_word16_at(0x08000000u, remap);
+    issue_read_array_reset(remap);
+    s_bus_cache.save_type_hint = (sram_w != 0xFFFFu) ? N64P_SAVE_SRAM_32K : N64P_SAVE_NONE;
+  }
+  out_rsp->save_type_hint = s_bus_cache.save_type_hint;
   return STATUS_OK;
 }
 
@@ -262,7 +469,6 @@ uint8_t bus_n64_probe_flash(n64p_flash_probe_rsp_t *out_rsp) {
 
   bool remap = (s_bus_cache.remap_pi != 0u);
 
-  /* Read-only CFI query signature check at word offsets 0x10..0x12 ('Q','R','Y') */
   uint16_t q0 = read_word16_at(0x10000020u, remap);
   uint16_t q1 = read_word16_at(0x10000022u, remap);
   uint16_t q2 = read_word16_at(0x10000024u, remap);
@@ -309,7 +515,7 @@ uint8_t bus_n64_read_range(uint8_t region, uint32_t offset,
   if (out_len != NULL) {
     *out_len = 0u;
   }
-  if (dst == NULL || len == 0u || len > N64P_MAX_PAYLOAD || region > 1u) {
+  if (dst == NULL || len == 0u || len > N64P_MAX_PAYLOAD || region > N64P_REGION_FLASHRAM) {
     return STATUS_ERR_BAD_REQ;
   }
   if (s_bus_cache.last_cart_state != CART_STATE_IDENTIFIED) {
@@ -317,7 +523,38 @@ uint8_t bus_n64_read_range(uint8_t region, uint32_t offset,
   }
 
   bool remap = (s_bus_cache.remap_pi != 0u);
-  uint32_t base = (region == 0u) ? (0x10000000u + offset) : (0x08000000u + offset);
+
+  if (region == N64P_REGION_EEPROM) {
+    if ((offset % 8u) != 0u || (len % 8u) != 0u || (offset + len) > 2048u) {
+      return STATUS_ERR_BAD_REQ;
+    }
+    uint16_t off = 0u;
+    while (off < len) {
+      uint8_t blk_idx = (uint8_t)((offset + off) / 8u);
+      if (!eeprom_read_block8(blk_idx, &dst[off])) {
+        return STATUS_ERR_HW_FAIL;
+      }
+      off = (uint16_t)(off + 8u);
+    }
+    if (out_len != NULL) {
+      *out_len = len;
+    }
+    return STATUS_OK;
+  }
+
+  if (region == N64P_REGION_FLASHRAM) {
+    if ((offset + len) > (128u * 1024u)) {
+      return STATUS_ERR_BAD_REQ;
+    }
+    flashram_read_bytes(offset, dst, len, remap);
+    issue_read_array_reset(remap);
+    if (out_len != NULL) {
+      *out_len = len;
+    }
+    return STATUS_OK;
+  }
+
+  uint32_t base = (region == N64P_REGION_ROM) ? (0x10000000u + offset) : (0x08000000u + offset);
   uint16_t i = 0u;
   while ((uint16_t)(i + 1u) < len) {
     uint16_t word = read_word16_at(base + i, remap);
@@ -347,19 +584,48 @@ uint8_t bus_n64_erase_block(bool we_armed, uint8_t region,
     release_bus_to_safe_idle();
     return STATUS_ERR_NO_CART;
   }
-  if (region > 1u || block_size == 0u || (block_size % 2u) != 0u || (block_offset % 2u) != 0u) {
+  if (region > N64P_REGION_FLASHRAM || block_size == 0u) {
     return STATUS_ERR_BAD_REQ;
   }
 
   bool remap = (s_bus_cache.remap_pi != 0u);
-  uint32_t base = (region == 0u) ? (0x10000000u + block_offset) : (0x08000000u + block_offset);
-  if (base < block_offset) {
-    return STATUS_ERR_BAD_REQ;
+
+  if (region == N64P_REGION_EEPROM) {
+    if ((block_offset % 8u) != 0u || (block_size % 8u) != 0u || (block_offset + block_size) > 2048u) {
+      return STATUS_ERR_BAD_REQ;
+    }
+    uint8_t ff_blk[8u] = {0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+    for (uint32_t off = 0u; off < block_size; off += 8u) {
+      uint8_t blk_idx = (uint8_t)((block_offset + off) / 8u);
+      if (!eeprom_write_block8(blk_idx, ff_blk)) {
+        return STATUS_ERR_HW_FAIL;
+      }
+    }
+    return STATUS_OK;
   }
 
   gpio_init(N64P_WE_GPIO);
   gpio_set_dir(N64P_WE_GPIO, GPIO_OUT);
   gpio_put(N64P_WE_GPIO, true);
+
+  if (region == N64P_REGION_FLASHRAM) {
+    if ((block_offset + block_size) > (128u * 1024u)) {
+      issue_read_array_reset(remap);
+      return STATUS_ERR_BAD_REQ;
+    }
+    flashram_erase_sector(block_offset, remap);
+    issue_read_array_reset(remap);
+    return STATUS_OK;
+  }
+
+  if ((block_size % 2u) != 0u || (block_offset % 2u) != 0u) {
+    return STATUS_ERR_BAD_REQ;
+  }
+
+  uint32_t base = (region == N64P_REGION_ROM) ? (0x10000000u + block_offset) : (0x08000000u + block_offset);
+  if (base < block_offset) {
+    return STATUS_ERR_BAD_REQ;
+  }
 
   for (uint32_t off = 0u; off < block_size; off += 2u) {
     write_word16_at(base + off, 0xFFFFu, remap);
@@ -379,19 +645,46 @@ uint8_t bus_n64_write_buf(bool we_armed, uint8_t region,
     release_bus_to_safe_idle();
     return STATUS_ERR_NO_CART;
   }
-  if (src == NULL || len == 0u || len > N64P_WRITE_BUF_MAX_BYTES || region > 1u) {
+  if (src == NULL || len == 0u || len > N64P_WRITE_BUF_MAX_BYTES || region > N64P_REGION_FLASHRAM) {
     return STATUS_ERR_BAD_REQ;
   }
 
   bool remap = (s_bus_cache.remap_pi != 0u);
-  uint32_t base = (region == 0u) ? (0x10000000u + offset) : (0x08000000u + offset);
-  if (base < offset) {
-    return STATUS_ERR_BAD_REQ;
+
+  if (region == N64P_REGION_EEPROM) {
+    if ((offset % 8u) != 0u || (len % 8u) != 0u || (offset + len) > 2048u) {
+      return STATUS_ERR_BAD_REQ;
+    }
+    for (uint16_t off = 0u; off < len; off = (uint16_t)(off + 8u)) {
+      uint8_t blk_idx = (uint8_t)((offset + off) / 8u);
+      if (!eeprom_write_block8(blk_idx, &src[off])) {
+        return STATUS_ERR_HW_FAIL;
+      }
+    }
+    return STATUS_OK;
   }
 
   gpio_init(N64P_WE_GPIO);
   gpio_set_dir(N64P_WE_GPIO, GPIO_OUT);
   gpio_put(N64P_WE_GPIO, true);
+
+  if (region == N64P_REGION_FLASHRAM) {
+    if ((offset % 128u) != 0u || (offset + len) > (128u * 1024u)) {
+      issue_read_array_reset(remap);
+      return STATUS_ERR_BAD_REQ;
+    }
+    for (uint16_t off = 0u; off < len; off = (uint16_t)(off + 128u)) {
+      uint16_t chunk = (uint16_t)((len - off > 128u) ? 128u : (len - off));
+      flashram_write_page128(offset + off, &src[off], chunk, remap);
+    }
+    issue_read_array_reset(remap);
+    return STATUS_OK;
+  }
+
+  uint32_t base = (region == N64P_REGION_ROM) ? (0x10000000u + offset) : (0x08000000u + offset);
+  if (base < offset) {
+    return STATUS_ERR_BAD_REQ;
+  }
 
   uint16_t i = 0u;
   while ((uint16_t)(i + 1u) < len) {

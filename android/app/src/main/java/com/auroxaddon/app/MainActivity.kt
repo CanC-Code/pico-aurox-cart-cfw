@@ -98,6 +98,19 @@ class MainActivity : AppCompatActivity() {
   private var cartCicLabel: String = ""
   private var cartHeaderChecksums: String = ""
   private var cartFlashChipSummary: String = ""
+  private data class SaveSpec(
+    val region: Int,
+    val bytes: Long,
+    val ext: String,
+    val label: String
+  )
+
+  private data class CartProfile(
+    val romBytes: Long,
+    val saveSpec: SaveSpec
+  )
+
+  private var detectedSaveSpec: SaveSpec = SaveSpec(region = 1, bytes = 32L * 1024L, ext = "sra", label = "SRAM 32KB")
   private var cartOnChipSaveStatus: String = "Not Scanned"
   private var cartSaveHistoryLines: List<String> = emptyList()
   private var selectedRomBytesData: ByteArray? = null
@@ -396,6 +409,10 @@ class MainActivity : AppCompatActivity() {
     btnToggleSettings.setOnClickListener {
       val open = panelFirmwareSettings.visibility != View.VISIBLE
       panelFirmwareSettings.visibility = if (open) View.VISIBLE else View.GONE
+      if (open) {
+        panelUsageGuide.visibility = View.GONE
+        findViewById<MaterialButton>(R.id.btnToggleGuide).text = "? Guide"
+      }
       btnToggleSettings.text = if (open) "Hide" else "Firmware"
     }
 
@@ -429,7 +446,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     findViewById<MaterialButton>(R.id.btnDumpSave).setOnClickListener {
-      startDumpJob(region = 1, totalBytes = 32L * 1024L, prefix = "n64_save", ext = "sra")
+      val spec = detectedSaveSpec
+      startDumpJob(region = spec.region, totalBytes = spec.bytes, prefix = "n64_save", ext = spec.ext)
     }
 
     findViewById<MaterialButton>(R.id.btnFlashCustomBootsel).setOnClickListener {
@@ -795,9 +813,14 @@ class MainActivity : AppCompatActivity() {
 
       val res = withContext(Dispatchers.IO) {
         pfd.use { descriptor ->
+          val targetSaveRegion = when (img.size) {
+            512, 2048 -> 2
+            131072 -> 3
+            else -> 1
+          }
           UsbSessionManager.flashImageWithVerification(
             fd = descriptor.fd,
-            region = 1,
+            region = targetSaveRegion,
             imageBytes = img,
             startSeq = nextSeq(),
             isCancelled = { !coroutineContext[Job]?.isActive!! },
@@ -1161,12 +1184,32 @@ class MainActivity : AppCompatActivity() {
             }
           }
 
-          val saveSample = ByteArray(512)
+          val code4 = cartCodeAndRegion.substringBefore(" ·").trim()
+          val profile = resolveCartProfile(code4, saveHint)
+          detectedSaveSpec = profile.saveSpec
+          val spinnerIdx = romSizeOptions.indexOfFirst { it.bytes == profile.romBytes }
+          if (spinnerIdx >= 0) {
+            selectedRomBytes = profile.romBytes
+            runOnUiThread {
+              if (spinnerRomSize.selectedItemPosition != spinnerIdx) {
+                spinnerRomSize.setSelection(spinnerIdx)
+              }
+            }
+          }
+
+          val sampleBytes = minOf(512, profile.saveSpec.bytes.toInt())
+          val saveSample = ByteArray(sampleBytes)
           var saveOff = 0
           var saveReadOk = true
-          while (saveOff < 512) {
-            val chunk = minOf(224, 512 - saveOff)
-            val s = UsbSessionManager.sendReadRange(fd, nextSeq(), region = 1, offset = saveOff, length = chunk)
+          while (saveOff < sampleBytes) {
+            val chunk = minOf(224, sampleBytes - saveOff)
+            val s = UsbSessionManager.sendReadRange(
+              fd = fd,
+              seq = nextSeq(),
+              region = profile.saveSpec.region,
+              offset = saveOff,
+              length = chunk
+            )
             if (s == null || s.size < 17 + chunk || (s[16].toInt() and 0xFF) != 0) {
               saveReadOk = false
               break
@@ -1175,13 +1218,7 @@ class MainActivity : AppCompatActivity() {
             saveOff += chunk
           }
 
-          val saveTypeLabel = when (saveHint) {
-            1 -> "EEPROM 4K"
-            2 -> "EEPROM 16K"
-            3 -> "SRAM 32KB"
-            4 -> "FlashRAM 128KB"
-            else -> "SRAM/Save"
-          }
+          val saveTypeLabel = profile.saveSpec.label
           cartOnChipSaveStatus = if (!saveReadOk) {
             "$saveTypeLabel (No Response)"
           } else {
@@ -1256,7 +1293,7 @@ class MainActivity : AppCompatActivity() {
 
     txtTileFirmware.text = when {
       cartIdentified && cartCicLabel.isNotEmpty() -> "$cartCicLabel · ${cartCodeAndRegion.substringAfter("· ", "N64")}"
-      customReady && factoryReady -> "CFW + Factory Ready"
+      cartIdentified -> "CIC-6102 · N64"
       else -> "Awaiting Cart"
     }
 
@@ -1399,5 +1436,55 @@ class MainActivity : AppCompatActivity() {
   private fun nextSeq(): Int {
     seqCounter = (seqCounter + 1) and 0xFFFF
     return seqCounter
+  }
+
+  private fun resolveCartProfile(gameCode4: String, fwSaveHint: Int): CartProfile {
+    val eep4k = SaveSpec(region = 2, bytes = 512L, ext = "eep", label = "EEPROM 4K")
+    val eep16k = SaveSpec(region = 2, bytes = 2048L, ext = "eep", label = "EEPROM 16K")
+    val sram32k = SaveSpec(region = 1, bytes = 32L * 1024L, ext = "sra", label = "SRAM 32KB")
+    val flash1m = SaveSpec(region = 3, bytes = 128L * 1024L, ext = "fla", label = "FlashRAM 128KB")
+
+    val prefix3 = if (gameCode4.length >= 3) gameCode4.substring(0, 3).uppercase(Locale.US) else ""
+    val known = when (prefix3) {
+      "NSM" -> CartProfile(8L * 1024L * 1024L, eep4k)    // Super Mario 64
+      "NKT" -> CartProfile(12L * 1024L * 1024L, eep4k)   // Mario Kart 64
+      "NFX" -> CartProfile(12L * 1024L * 1024L, eep4k)   // Star Fox 64
+      "NWR" -> CartProfile(8L * 1024L * 1024L, eep4k)    // Wave Race 64
+      "NPW" -> CartProfile(8L * 1024L * 1024L, eep4k)    // Pilotwings 64
+      "NGE" -> CartProfile(12L * 1024L * 1024L, eep4k)   // GoldenEye 007
+      "NBK" -> CartProfile(16L * 1024L * 1024L, eep4k)   // Banjo-Kazooie
+      "NDY" -> CartProfile(12L * 1024L * 1024L, eep4k)   // Diddy Kong Racing
+      "NDO" -> CartProfile(32L * 1024L * 1024L, eep16k)  // Donkey Kong 64
+      "NB7" -> CartProfile(32L * 1024L * 1024L, eep16k)  // Banjo-Tooie
+      "NPD" -> CartProfile(32L * 1024L * 1024L, eep16k)  // Perfect Dark
+      "NCF" -> CartProfile(64L * 1024L * 1024L, eep16k)  // Conker's Bad Fur Day
+      "NYS" -> CartProfile(16L * 1024L * 1024L, eep16k)  // Yoshi's Story
+      "NM8" -> CartProfile(32L * 1024L * 1024L, eep16k)  // Mario Tennis
+      "NMV" -> CartProfile(32L * 1024L * 1024L, eep4k)   // Mario Party 3
+      "CZL" -> CartProfile(32L * 1024L * 1024L, sram32k) // Zelda: Ocarina of Time
+      "NAL" -> CartProfile(16L * 1024L * 1024L, sram32k) // Super Smash Bros.
+      "NFZ" -> CartProfile(16L * 1024L * 1024L, sram32k) // F-Zero X
+      "NMF" -> CartProfile(16L * 1024L * 1024L, sram32k) // Mario Golf
+      "NOB" -> CartProfile(32L * 1024L * 1024L, sram32k) // Ogre Battle 64
+      "NRE" -> CartProfile(64L * 1024L * 1024L, sram32k) // Resident Evil 2
+      "NZS" -> CartProfile(32L * 1024L * 1024L, flash1m) // Zelda: Majora's Mask
+      "NMQ" -> CartProfile(64L * 1024L * 1024L, flash1m) // Paper Mario
+      "NP3" -> CartProfile(64L * 1024L * 1024L, flash1m) // Pokemon Stadium 2
+      "NPO" -> CartProfile(32L * 1024L * 1024L, flash1m) // Pokemon Stadium
+      "NPF" -> CartProfile(16L * 1024L * 1024L, flash1m) // Pokemon Snap
+      "NK4" -> CartProfile(32L * 1024L * 1024L, flash1m) // Kirby 64: The Crystal Shards
+      "NJD" -> CartProfile(32L * 1024L * 1024L, flash1m) // Jet Force Gemini
+      else -> null
+    }
+    if (known != null) {
+      return known
+    }
+    val fallbackSave = when (fwSaveHint) {
+      1 -> eep4k
+      2 -> eep16k
+      4 -> flash1m
+      else -> sram32k
+    }
+    return CartProfile(romBytes = 16L * 1024L * 1024L, saveSpec = fallbackSave)
   }
 }
