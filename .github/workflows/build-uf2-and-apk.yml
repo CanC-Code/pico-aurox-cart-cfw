@@ -316,12 +316,15 @@ jobs:
           ls -lh "$WRAPPER_DIR/" || true
 
       - name: Decode release keystore
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
         shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          printf '%s' "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/aurox-release.jks"
-          chmod 600 "$RUNNER_TEMP/aurox-release.jks"
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/aurox-release.jks"
+            chmod 600 "$RUNNER_TEMP/aurox-release.jks"
+          fi
 
       - name: Build Android APK
         shell: bash
