@@ -1525,7 +1525,7 @@ class MainActivity : AppCompatActivity() {
       findViewById(R.id.tabPageFirmware),
       findViewById(R.id.tabPageLog),
     )
-    val titles = listOf("Inspector", "Backup & Write", "Firmware & Guide", "Log")
+    val titles = listOf("Inspector", "Backup & Write", "Firmware", "Log")
     viewPager.offscreenPageLimit = pages.size
 
     pages.forEach { page ->
