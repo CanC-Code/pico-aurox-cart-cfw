@@ -14,6 +14,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.tabs.TabLayout
+import com.google.android.material.tabs.TabLayoutMediator
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
@@ -334,6 +338,7 @@ class MainActivity : AppCompatActivity() {
 
     setupSpinner()
     setupButtons()
+    setupMainTabs()
 
     Shizuku.addBinderReceivedListenerSticky(shizukuBinderReceivedListener)
     Shizuku.addBinderDeadListener(shizukuBinderDeadListener)
@@ -1510,4 +1515,63 @@ class MainActivity : AppCompatActivity() {
     }
     return CartProfile(romBytes = 16L * 1024L * 1024L, saveSpec = fallbackSave)
   }
+
+  private fun setupMainTabs() {
+    val viewPager = findViewById<ViewPager2>(R.id.viewPagerMain)
+    val tabLayout = findViewById<TabLayout>(R.id.tabLayoutMain)
+    val pages = listOf<View>(
+      findViewById(R.id.tabPageInspector),
+      findViewById(R.id.tabPageBackupWrite),
+      findViewById(R.id.tabPageFirmware),
+      findViewById(R.id.tabPageLog),
+    )
+    val titles = listOf("Inspector", "Backup & Write", "Firmware & Guide", "Log")
+    viewPager.offscreenPageLimit = pages.size
+
+    pages.forEach { page ->
+      (page.parent as? ViewGroup)?.removeView(page)
+      page.visibility = View.VISIBLE
+    }
+
+    viewPager.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+      override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val wrapper = android.widget.FrameLayout(parent.context).apply {
+          layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+          )
+        }
+        return object : RecyclerView.ViewHolder(wrapper) {}
+      }
+
+      override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        val container = holder.itemView as android.widget.FrameLayout
+        val page = pages[position]
+        if (page.parent === container) return
+        (page.parent as? ViewGroup)?.removeView(page)
+        container.removeAllViews()
+        container.addView(
+          page,
+          android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+          ),
+        )
+      }
+
+      override fun getItemCount(): Int = pages.size
+    }
+
+    TabLayoutMediator(tabLayout, viewPager) { tab, position ->
+      tab.text = titles[position]
+    }.attach()
+
+    findViewById<MaterialButton>(R.id.btnToggleGuide)?.setOnClickListener {
+      viewPager.currentItem = 2
+    }
+    findViewById<MaterialButton>(R.id.btnToggleSettings)?.setOnClickListener {
+      viewPager.currentItem = 2
+    }
+  }
+
 }
