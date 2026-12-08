@@ -1434,15 +1434,13 @@ class MainActivity : AppCompatActivity() {
         alpha = if (ready) 1.0f else 0.45f
       }
     }
-    setActionReady(R.id.btnInspectCart, hasReader)
-    setActionReady(R.id.btnVerifyOriginal, hasReader)
+    setActionReady(R.id.btnVerifyCart, hasReader)
     setActionReady(R.id.btnProbeFlash, hasReader)
-    setActionReady(R.id.btnDumpRom, canReadCart)
     setActionReady(R.id.btnDumpSave, canReadCart)
-    setActionReady(R.id.btnConfirmIntent, isWritableCart)
+    setActionReady(R.id.btnStageBackupAndConfirm, isWritableCart)
     setActionReady(R.id.btnArmWrite, isWritableCart && twoStepConfirmed)
     setActionReady(R.id.btnDisarmWrite, weArmed)
-    setActionReady(R.id.btnFlashRom, isWritableCart && weArmed && selectedRomBytesData != null)
+    setActionReady(R.id.btnFlashCartridge, isWritableCart && weArmed && selectedRomBytesData != null)
     setActionReady(R.id.btnFlashSave, canReadCart && weArmed && selectedSaveBytesData != null)
   }
   private fun appendLog(line: String) {
