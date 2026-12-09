@@ -1,9 +1,20 @@
 # pico-aurox-cart-cfw
 
-Custom firmware (RP2040 / Raspberry Pi Pico SDK + TinyUSB) and Android companion APK workflow targeted at the **Auroxin v2.1** N64 cartridge dumper board layout (distinct from DreamDumper64).
+Custom RP2040 firmware (Raspberry Pi Pico SDK + TinyUSB) and Android companion app (Shizuku + AIDL + C++ JNI) targeted at the **Auroxin v2.1** N64 cartridge dumper board layout.
 
-## Key Design Rules
+## Key Design & Safety Rules
 - **No-Cart Safe Boot:** Enumerates cleanly over USB even when no cartridge is seated (`CART_STATE_NONE`).
-- **Default-Locked `/WE`:** Write enable (`GPIO 18`) stays high-impedance / locked by default until explicitly armed.
-- **UF2-to-APK Pipeline:** GitHub Actions compiles the RP2040 `.uf2` firmware, stages it into `android/app/src/main/assets/`, and builds the Android APK.
-- **Licensing Hygiene:** Clean-room firmware and Android companion code stay separate from Auroxin's non-commercial hardware/project license while retaining upstream BSD/MIT notices (`pico-sdk`, `TinyUSB`, `Shizuku-API`).
+- **Vendor USB Mode:** Uses `CFG_TUD_VENDOR = 1` and `CFG_TUD_MSC = 0` by default to avoid OS mass-storage auto-mounts and stray `LOST.DIR` writes.
+- **Default-Locked `/WE`:** Write enable (`GPIO 18`) stays high-impedance / locked by default (`GPIO_IN` + pull-up) until explicitly armed via two-step confirmation, backup/hash checks, and `CMD_ARM_WRITE` (with auto-disarm on timeout, reset, or disconnect).
+- **UF2-to-APK Pipeline:** GitHub Actions compiles the RP2040 `.uf2` firmware, stages it into `android/app/src/main/assets/`, builds the Android APK, and runs protocol/JNI simulation checks.
+- **Licensing Hygiene:** Clean-room firmware and Android companion code stay separate from Auroxin's non-commercial hardware/project license while retaining required upstream notices (`pico-sdk`, `TinyUSB`, `Shizuku-API`, and other referenced projects).
+
+## Repository Layout
+- `shared/include/protocol.h` — Shared `"N64P"` binary packet protocol, command IDs, and state/lock definitions.
+- `firmware/` — Clean-room RP2040 CMake + TinyUSB firmware (`main.c`, `bus_n64.[ch]`, `protocol_handler.[ch]`, `usb_descriptors.c`, `tusb_config.h`).
+- `android/` — Android app (`MainActivity.kt`, `UsbSessionManager.kt`, `WriteGuardManager.kt`, `Uf2AssetManager.kt`, Shizuku AIDL/service, and C++ `usbdevfs` JNI in `cpp/n64p_jni.cpp`).
+- `tests/sim/` — Hardware/protocol simulator (`fw_hw_sim.c`), JNI/BOOTSEL E2E harness (`jni_e2e_harness.cpp`), test runners, and mock SDK headers.
+- `.github/workflows/` — CI workflows (`build-uf2-and-apk.yml` and `simulate-e2e.yml`).
+
+## Status & Hardware Notes
+- CI builds `custom_dumper.uf2` and `app-debug.apk` and runs simulation checks; live physical Auroxin v2.1 bus/OTG testing and any written commercial permissions remain separate prerequisites before commercial use.
