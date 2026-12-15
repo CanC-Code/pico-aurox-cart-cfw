@@ -617,7 +617,7 @@ class MainActivity : AppCompatActivity() {
       val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
       val pfd = if (node != null) {
         ensureUsbAccessOrRequest(node) {
-          fetchFullCartridgeDetails(silentIfNoDevice = silentIfNoDevice)
+          runVendorQuery(cmd = cmd, label = label, parse = parse)
         }
       } else null
       if (pfd == null) {
