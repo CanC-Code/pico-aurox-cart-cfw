@@ -134,28 +134,16 @@ object UsbSessionManager {
     return false
   }
 
-  fun openDeviceFd(
-    context: Context,
-    service: IUsbBridgeService?,
-    node: DiscoveredUsbNode
-  ): UsbFdSession? {
-    val path = node.devfsPath
-    if (path != null) {
-      val shizukuPfd = try {
-        service?.openUsbDevice(path)
-      } catch (_: Throwable) {
-        null
-      }
-      if (shizukuPfd != null) {
-        return UsbFdSession(pfd = shizukuPfd, connection = null)
-      }
-    }
-
+  private fun openViaUsbManager(context: Context, node: DiscoveredUsbNode): UsbFdSession? {
     val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return null
     val dev = findUsbDevice(context, node) ?: return null
     if (!usbManager.hasPermission(dev)) return null
 
     val conn = usbManager.openDevice(dev) ?: return null
+    // Force-claim interface 0 via system_server so Android detaches kernel usb-storage on BOOTSEL
+    if (dev.interfaceCount > 0) {
+      runCatching { conn.claimInterface(dev.getInterface(0), true) }
+    }
     val rawFd = conn.fileDescriptor
     if (rawFd < 0) {
       conn.close()
@@ -168,6 +156,32 @@ object UsbSessionManager {
       conn.close()
       null
     }
+  }
+
+  fun openDeviceFd(
+    context: Context,
+    service: IUsbBridgeService?,
+    node: DiscoveredUsbNode
+  ): UsbFdSession? {
+    // For RP2040 BOOTSEL (MSC), prefer UsbManager so system_server detaches kernel usb-storage (-EBUSY fix)
+    if (node.isRp2040Bootloader) {
+      openViaUsbManager(context, node)?.let { return it }
+      return null
+    }
+
+    val path = node.devfsPath
+    if (path != null) {
+      val shizukuPfd = try {
+        service?.openUsbDevice(path)
+      } catch (_: Throwable) {
+        null
+      }
+      if (shizukuPfd != null) {
+        return UsbFdSession(pfd = shizukuPfd, connection = null)
+      }
+    }
+
+    return openViaUsbManager(context, node)
   }
 
   fun flashBootselTarget(
