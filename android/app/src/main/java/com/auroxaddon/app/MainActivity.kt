@@ -467,7 +467,7 @@ class MainActivity : AppCompatActivity() {
     findViewById<MaterialButton>(R.id.btnRebootBootsel).setOnClickListener {
       lifecycleScope.launch {
         val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
-        val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+        val pfd = if (node != null) UsbSessionManager.openDeviceFd(this@MainActivity, bridgeService, node) else null
         if (pfd != null) {
           val ok = withContext(Dispatchers.IO) {
             pfd.use { UsbSessionManager.sendRebootBootsel(it.fd) }
@@ -509,7 +509,7 @@ class MainActivity : AppCompatActivity() {
       }
       lifecycleScope.launch {
         val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
-        val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+        val pfd = if (node != null) UsbSessionManager.openDeviceFd(this@MainActivity, bridgeService, node) else null
         if (pfd == null) {
           lastActionText = "Arm blocked: no vendor USB FD available"
         } else {
@@ -528,7 +528,7 @@ class MainActivity : AppCompatActivity() {
       twoStepConfirmed = false
       lifecycleScope.launch {
         val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
-        val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+        val pfd = if (node != null) UsbSessionManager.openDeviceFd(this@MainActivity, bridgeService, node) else null
         if (pfd != null) {
           withContext(Dispatchers.IO) {
             pfd.use { UsbSessionManager.sendDisarmWrite(it.fd, seq = nextSeq()) }
@@ -568,7 +568,7 @@ class MainActivity : AppCompatActivity() {
   private fun runVendorQuery(cmd: Int, label: String, parse: (ByteArray) -> String) {
     lifecycleScope.launch {
       val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
-      val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+      val pfd = if (node != null) UsbSessionManager.openDeviceFd(this@MainActivity, bridgeService, node) else null
       if (pfd == null) {
         lastActionText = "$label skipped: no vendor USB node attached"
         appendLog(lastActionText)
@@ -803,7 +803,7 @@ class MainActivity : AppCompatActivity() {
     activeJob?.cancel()
     activeJob = lifecycleScope.launch {
       val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
-      val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+      val pfd = if (node != null) UsbSessionManager.openDeviceFd(this@MainActivity, bridgeService, node) else null
       if (pfd == null) {
         weArmed = false
         lastActionText = "Save flash blocked: no active vendor USB device; /WE locked"
@@ -870,7 +870,7 @@ class MainActivity : AppCompatActivity() {
     activeJob?.cancel()
     activeJob = lifecycleScope.launch {
       val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
-      val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+      val pfd = if (node != null) UsbSessionManager.openDeviceFd(this@MainActivity, bridgeService, node) else null
       if (pfd == null) {
         weArmed = false
         lastActionText = "Flash blocked: no active vendor USB device; /WE locked"
@@ -923,7 +923,7 @@ class MainActivity : AppCompatActivity() {
     activeJob?.cancel()
     activeJob = lifecycleScope.launch {
       val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
-      val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+      val pfd = if (node != null) UsbSessionManager.openDeviceFd(this@MainActivity, bridgeService, node) else null
       if (pfd == null) {
         lastActionText = "Dump blocked: no vendor USB node attached"
         appendLog(lastActionText)
@@ -1092,7 +1092,7 @@ class MainActivity : AppCompatActivity() {
   private fun fetchFullCartridgeDetails(silentIfNoDevice: Boolean) {
     lifecycleScope.launch {
       val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
-      val pfd = if (node != null) UsbSessionManager.openDeviceFd(bridgeService, node) else null
+      val pfd = if (node != null) UsbSessionManager.openDeviceFd(this@MainActivity, bridgeService, node) else null
       if (pfd == null) {
         if (!silentIfNoDevice) {
           lastActionText = "Scan skipped: no Auroxin CFW USB device attached"

@@ -48,7 +48,7 @@
         android:id="@+id/btnToggleGuide"
         style="@style/Widget.Material3.Button.OutlinedButton"
         android:layout_width="wrap_content"
-        android:layout_height="38dp"
+        android:layout_height="44dp"
         android:insetTop="0dp"
         android:insetBottom="0dp"
         android:maxLines="1"
@@ -61,7 +61,7 @@
         android:id="@+id/btnToggleSettings"
         style="@style/Widget.Material3.Button.TonalButton"
         android:layout_width="wrap_content"
-        android:layout_height="38dp"
+        android:layout_height="44dp"
         android:layout_marginStart="8dp"
         android:insetTop="0dp"
         android:insetBottom="0dp"
@@ -89,10 +89,10 @@
         android:gravity="center"
         android:maxLines="1"
         android:paddingHorizontal="8dp"
-        android:paddingVertical="7dp"
+        android:paddingVertical="9dp"
         android:text="SHIZUKU: CHECKING"
         android:textColor="@color/status_warn_fg"
-        android:textSize="11sp"
+        android:textSize="12sp"
         android:textStyle="bold" />
 
     <TextView
@@ -105,10 +105,10 @@
         android:gravity="center"
         android:maxLines="1"
         android:paddingHorizontal="8dp"
-        android:paddingVertical="7dp"
+        android:paddingVertical="9dp"
         android:text="/WE: LOCKED SAFE"
         android:textColor="@color/status_ok_fg"
-        android:textSize="11sp"
+        android:textSize="12sp"
         android:textStyle="bold" />
   </LinearLayout>
 
@@ -243,7 +243,7 @@
                 android:layout_height="wrap_content"
                 android:text="1 · N64 CARTRIDGE &amp; AUROXIN INSPECTOR"
                 android:textColor="@color/accent_secondary"
-                android:textSize="11sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <!-- Hero Card -->
@@ -503,7 +503,7 @@
                   android:lineSpacingExtra="2dp"
                   android:text="No cartridge read yet."
                   android:textColor="@color/text_primary"
-                  android:textSize="11sp" />
+                  android:textSize="12sp" />
             </LinearLayout>
 
             <TextView
@@ -644,7 +644,7 @@
                 android:layout_height="wrap_content"
                 android:text="2 · ROM &amp; SAVE DUMP (SHA-256)"
                 android:textColor="@color/accent_secondary"
-                android:textSize="11sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -729,7 +729,7 @@
                 android:layout_height="wrap_content"
                 android:text="3 · GUARDED CARTRIDGE FLASH (/WE GPIO 18)"
                 android:textColor="@color/status_warn_fg"
-                android:textSize="11sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <com.google.android.material.button.MaterialButton
@@ -911,7 +911,7 @@
                 android:layout_height="wrap_content"
                 android:text="RP2040 FIRMWARE (BOOTSEL · REMOVE CART FIRST)"
                 android:textColor="@color/accent_primary"
-                android:textSize="11sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -984,7 +984,7 @@
                 android:layout_height="wrap_content"
                 android:text="HOW TO USE · AUROXIN v2.1 WORKFLOW"
                 android:textColor="@color/accent_secondary"
-                android:textSize="11sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -1042,7 +1042,7 @@
                   android:layout_weight="1"
                   android:text="4 · PROTOCOL &amp; DIAGNOSTIC LOG"
                   android:textColor="@color/accent_secondary"
-                  android:textSize="11sp"
+                  android:textSize="12sp"
                   android:textStyle="bold" />
 
               <com.google.android.material.button.MaterialButton
@@ -1066,7 +1066,7 @@
                 android:lineSpacingExtra="2dp"
                 android:padding="10dp"
                 android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:textSize="12sp" />
           </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
       </LinearLayout>

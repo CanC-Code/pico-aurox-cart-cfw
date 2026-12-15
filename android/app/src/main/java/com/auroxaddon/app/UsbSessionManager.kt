@@ -1,7 +1,9 @@
 package com.auroxaddon.app
 
 import android.content.ContentValues
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
@@ -17,6 +19,27 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+import java.io.Closeable
+
+class UsbFdSession(
+  val pfd: ParcelFileDescriptor,
+  private val connection: UsbDeviceConnection? = null
+) : Closeable {
+  val fd: Int
+    get() = pfd.fd
+
+  override fun close() {
+    try {
+      pfd.close()
+    } catch (_: Throwable) {
+    }
+    try {
+      connection?.close()
+    } catch (_: Throwable) {
+    }
+  }
+}
 
 data class DiscoveredUsbNode(
   val deviceName: String,
@@ -86,14 +109,62 @@ object UsbSessionManager {
     }
   }
 
+  fun findUsbDevice(context: Context, node: DiscoveredUsbNode): UsbDevice? {
+    val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return null
+    return usbManager.deviceList.values.firstOrNull { dev ->
+      dev.deviceName == node.deviceName ||
+        (dev.vendorId == node.vendorId && dev.productId == node.productId)
+    }
+  }
+
+  fun requestAndroidUsbPermission(
+    context: Context,
+    node: DiscoveredUsbNode,
+    action: String,
+    requestCode: Int = 2001
+  ): Boolean {
+    val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return false
+    val dev = findUsbDevice(context, node) ?: return false
+    if (usbManager.hasPermission(dev)) return true
+    val intent = Intent(action).apply { setPackage(context.packageName) }
+    val flags = PendingIntent.FLAG_IMMUTABLE
+    val pi = PendingIntent.getBroadcast(context, requestCode, intent, flags)
+    usbManager.requestPermission(dev, pi)
+    return false
+  }
+
   fun openDeviceFd(
+    context: Context,
     service: IUsbBridgeService?,
     node: DiscoveredUsbNode
-  ): ParcelFileDescriptor? {
-    val path = node.devfsPath ?: return null
+  ): UsbFdSession? {
+    val path = node.devfsPath
+    if (path != null) {
+      val shizukuPfd = try {
+        service?.openUsbDevice(path)
+      } catch (_: Throwable) {
+        null
+      }
+      if (shizukuPfd != null) {
+        return UsbFdSession(pfd = shizukuPfd, connection = null)
+      }
+    }
+
+    val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return null
+    val dev = findUsbDevice(context, node) ?: return null
+    if (!usbManager.hasPermission(dev)) return null
+
+    val conn = usbManager.openDevice(dev) ?: return null
+    val rawFd = conn.fileDescriptor
+    if (rawFd < 0) {
+      conn.close()
+      return null
+    }
     return try {
-      service?.openUsbDevice(path)
+      val dupPfd = ParcelFileDescriptor.fromFd(rawFd)
+      UsbFdSession(pfd = dupPfd, connection = conn)
     } catch (_: Throwable) {
+      conn.close()
       null
     }
   }
@@ -114,9 +185,9 @@ object UsbSessionManager {
     if (valid.isFailure) {
       return valid
     }
-    val pfd = openDeviceFd(service, node)
-      ?: return Result.failure(IllegalStateException("Could not open BOOTSEL USB FD via Shizuku"))
-    return pfd.use {
+    val session = openDeviceFd(context, service, node)
+      ?: return Result.failure(IllegalStateException("Could not open BOOTSEL USB FD (Shizuku or UsbManager)"))
+    return session.use {
       val rc = NativeUsbBridge.flashBootselUf2(
         fd = it.fd,
         interfaceNumber = node.mscInterfaceNumber,
