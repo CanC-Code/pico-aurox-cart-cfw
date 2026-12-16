@@ -1601,8 +1601,10 @@ class MainActivity : AppCompatActivity() {
       else -> known?.saveSpec ?: SaveSpec(region = 1, bytes = 0L, ext = "sra", label = "None / Controller Pak")
     }
     val dynamicRomBytes = when {
-      hwDetectedRomBytes > 0L -> hwDetectedRomBytes
+      // Known table is authoritative — firmware mb_code probe can over-detect
+      // 12 MB titles on 16 MB physical carts as 16 MB.
       known != null -> known.romBytes
+      hwDetectedRomBytes > 0L -> hwDetectedRomBytes
       else -> 16L * 1024L * 1024L
     }
     return CartProfile(romBytes = dynamicRomBytes, saveSpec = dynamicSave)
