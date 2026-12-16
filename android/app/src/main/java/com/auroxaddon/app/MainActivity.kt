@@ -84,11 +84,13 @@ class MainActivity : AppCompatActivity() {
   private lateinit var txtTileFirmware: TextView
   private lateinit var txtTileBackup: TextView
   private lateinit var txtLastAction: TextView
+  private lateinit var txtOutputFolder: TextView
   private lateinit var txtEventLog: TextView
   private lateinit var spinnerRomSize: Spinner
 
   private var bridgeService: IUsbBridgeService? = null
   private var selectedRomBytes: Long = romSizeOptions.first().bytes
+  private var hwDetectedRomBytes: Long = 0L
   private var shizukuBound: Boolean = false
   private var weArmed: Boolean = false
   private var cartIdentified: Boolean = false
@@ -381,6 +383,7 @@ class MainActivity : AppCompatActivity() {
     txtTileFirmware = findViewById(R.id.txtTileFirmware)
     txtTileBackup = findViewById(R.id.txtTileBackup)
     txtLastAction = findViewById(R.id.txtLastAction)
+    txtOutputFolder = findViewById(R.id.txtOutputFolder)
     txtEventLog = findViewById(R.id.txtEventLog)
     spinnerRomSize = findViewById(R.id.spinnerRomSize)
     txtSelectedRom = findViewById(R.id.txtSelectedRom)
