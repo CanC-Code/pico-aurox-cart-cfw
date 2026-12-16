@@ -202,10 +202,6 @@ class MainActivity : AppCompatActivity() {
     val existing = UsbSessionManager.openDeviceFd(this, bridgeService, node)
     if (existing != null) return existing
 
-    if (bridgeService != null) {
-      return null
-    }
-
     if (onGrantedRetry != null) {
       pendingUsbRetryAction = onGrantedRetry
     }
