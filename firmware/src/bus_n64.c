@@ -53,21 +53,27 @@ static uint32_t bus_crc32(const uint8_t *data, size_t len) {
   return crc ^ 0xFFFFFFFFu;
 }
 
-static void set_ad_bus_input(void) {
-  for (uint32_t pin = 0u; pin < 16u; pin++) {
-    gpio_init(pin);
-    gpio_set_dir(pin, GPIO_IN);
-    gpio_disable_pulls(pin);
+static bool s_ad_pins_initialized = false;
+
+static void ensure_ad_pins_init(void) {
+  if (!s_ad_pins_initialized) {
+    for (uint32_t pin = 0u; pin < 16u; pin++) {
+      gpio_init(pin);
+      gpio_disable_pulls(pin);
+    }
+    s_ad_pins_initialized = true;
   }
 }
 
+static void set_ad_bus_input(void) {
+  ensure_ad_pins_init();
+  gpio_set_dir_masked(0x0000FFFFu, 0x00000000u);
+}
+
 static void set_ad_bus_output(uint16_t word) {
-  uint32_t mask = ((uint32_t)word) & 0xFFFFu;
-  for (uint32_t pin = 0u; pin < 16u; pin++) {
-    gpio_init(pin);
-    gpio_set_dir(pin, GPIO_OUT);
-  }
-  gpio_put_masked(0x0000FFFFu, mask);
+  ensure_ad_pins_init();
+  gpio_set_dir_masked(0x0000FFFFu, 0x0000FFFFu);
+  gpio_put_masked(0x0000FFFFu, ((uint32_t)word) & 0xFFFFu);
 }
 
 static void release_bus_to_safe_idle(void) {
@@ -448,7 +454,48 @@ uint8_t bus_n64_verify_original(n64p_verify_rsp_t *out_rsp) {
     issue_read_array_reset(remap);
     s_bus_cache.save_type_hint = (sram_w != 0xFFFFu) ? N64P_SAVE_SRAM_32K : N64P_SAVE_NONE;
   }
-  out_rsp->save_type_hint = s_bus_cache.save_type_hint;
+  /* Auto-detect cartridge ROM capacity (4, 8, 12, 16, 32, 64 MB) via mirror/open-bus scan */
+  uint8_t detected_rom_mb = 0u;
+  const uint32_t probe_mb_steps[] = {4u, 8u, 12u, 16u, 32u, 64u};
+  for (size_t idx = 0u; idx < (sizeof(probe_mb_steps) / sizeof(probe_mb_steps[0])); idx++) {
+    uint32_t mb = probe_mb_steps[idx];
+    uint32_t probe_addr = 0x10000000u + (mb * 1024u * 1024u);
+    uint32_t probe_w0 = read_word32_at(probe_addr, remap);
+    if (probe_w0 == w0) {
+      uint8_t probe_hdr[64u];
+      for (size_t b = 0u; b < sizeof(probe_hdr); b += 4u) {
+        uint32_t pw = read_word32_at(probe_addr + (uint32_t)b, remap);
+        probe_hdr[b + 0u] = (uint8_t)((pw >> 24) & 0xFFu);
+        probe_hdr[b + 1u] = (uint8_t)((pw >> 16) & 0xFFu);
+        probe_hdr[b + 2u] = (uint8_t)((pw >> 8) & 0xFFu);
+        probe_hdr[b + 3u] = (uint8_t)(pw & 0xFFu);
+      }
+      if (bus_crc32(probe_hdr, sizeof(probe_hdr)) == crc) {
+        detected_rom_mb = (uint8_t)mb;
+        break;
+      }
+    }
+    uint16_t exp_ob_hi = (uint16_t)((probe_addr >> 16) & 0xFFFFu);
+    uint16_t exp_ob_lo = (uint16_t)(probe_addr & 0xFFFFu);
+    uint32_t ob_word = (((uint32_t)exp_ob_hi) << 16) | (uint32_t)exp_ob_lo;
+    if (probe_w0 == ob_word || probe_w0 == 0xFFFFFFFFu || probe_w0 == 0x00000000u) {
+      detected_rom_mb = (uint8_t)mb;
+      break;
+    }
+  }
+  issue_read_array_reset(remap);
+
+  uint8_t mb_code = 0u;
+  switch (detected_rom_mb) {
+    case 4u:  mb_code = 1u; break;
+    case 8u:  mb_code = 2u; break;
+    case 12u: mb_code = 3u; break;
+    case 16u: mb_code = 4u; break;
+    case 32u: mb_code = 5u; break;
+    case 64u: mb_code = 6u; break;
+    default:  mb_code = 0u; break;
+  }
+  out_rsp->save_type_hint = (uint8_t)((s_bus_cache.save_type_hint & 0x0Fu) | (mb_code << 4));
   return STATUS_OK;
 }
 

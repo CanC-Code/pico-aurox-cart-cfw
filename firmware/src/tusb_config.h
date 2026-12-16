@@ -39,11 +39,11 @@ extern "C" {
 #define CFG_TUD_VENDOR        1
 
 #ifndef CFG_TUD_VENDOR_RX_BUFSIZE
-#define CFG_TUD_VENDOR_RX_BUFSIZE 256
+#define CFG_TUD_VENDOR_RX_BUFSIZE 4224
 #endif
 
 #ifndef CFG_TUD_VENDOR_TX_BUFSIZE
-#define CFG_TUD_VENDOR_TX_BUFSIZE 256
+#define CFG_TUD_VENDOR_TX_BUFSIZE 4224
 #endif
 
 #ifdef __cplusplus

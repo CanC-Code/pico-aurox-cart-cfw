@@ -44,6 +44,7 @@ target_compile_definitions(pico_aurox_cart_cfw PRIVATE
 target_link_libraries(pico_aurox_cart_cfw PRIVATE
   pico_stdlib
   hardware_gpio
+  hardware_pwm
   pico_bootrom
   tinyusb_device
   tinyusb_board

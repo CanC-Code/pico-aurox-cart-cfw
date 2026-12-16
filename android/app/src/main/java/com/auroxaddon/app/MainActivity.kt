@@ -1258,7 +1258,7 @@ class MainActivity : AppCompatActivity() {
           }
 
           val code4 = cartCodeAndRegion.substringBefore(" ·").trim()
-          val profile = resolveCartProfile(code4, saveHint)
+          val profile = resolveCartProfile(code4, saveHint, hwDetectedRomBytes)
           detectedSaveSpec = profile.saveSpec
           val spinnerIdx = romSizeOptions.indexOfFirst { it.bytes == profile.romBytes }
           if (spinnerIdx >= 0) {
@@ -1511,7 +1511,7 @@ class MainActivity : AppCompatActivity() {
     setActionReady(R.id.btnVerifyCart, hasReader)
     setActionReady(R.id.btnDumpHeader, canReadCart)
     setActionReady(R.id.btnProbeFlash, hasReader)
-    setActionReady(R.id.btnDumpSave, canReadCart)
+    setActionReady(R.id.btnDumpSave, canReadCart && detectedSaveSpec.bytes > 0L)
     setActionReady(R.id.btnStageBackupAndConfirm, isWritableCart)
     setActionReady(R.id.btnArmWrite, isWritableCart && twoStepConfirmed)
     setActionReady(R.id.btnDisarmWrite, weArmed)
@@ -1533,7 +1533,7 @@ class MainActivity : AppCompatActivity() {
     return seqCounter
   }
 
-  private fun resolveCartProfile(gameCode4: String, fwSaveHint: Int): CartProfile {
+  private fun resolveCartProfile(gameCode4: String, fwSaveHint: Int, hwDetectedRomBytes: Long = 0L): CartProfile {
     val eep4k = SaveSpec(region = 2, bytes = 512L, ext = "eep", label = "EEPROM 4K")
     val eep16k = SaveSpec(region = 2, bytes = 2048L, ext = "eep", label = "EEPROM 16K")
     val sram32k = SaveSpec(region = 1, bytes = 32L * 1024L, ext = "sra", label = "SRAM 32KB")
@@ -1582,16 +1582,19 @@ class MainActivity : AppCompatActivity() {
       "NJD" -> CartProfile(32L * 1024L * 1024L, flash1m) // Jet Force Gemini
       else -> null
     }
-    if (known != null) {
-      return known
-    }
-    val fallbackSave = when (fwSaveHint) {
+    val dynamicSave = when (fwSaveHint) {
       1 -> eep4k
       2 -> eep16k
+      3 -> sram32k
       4 -> flash1m
-      else -> sram32k
+      else -> known?.saveSpec ?: SaveSpec(region = 1, bytes = 0L, ext = "sra", label = "None / Controller Pak")
     }
-    return CartProfile(romBytes = 16L * 1024L * 1024L, saveSpec = fallbackSave)
+    val dynamicRomBytes = when {
+      hwDetectedRomBytes > 0L -> hwDetectedRomBytes
+      known != null -> known.romBytes
+      else -> 16L * 1024L * 1024L
+    }
+    return CartProfile(romBytes = dynamicRomBytes, saveSpec = dynamicSave)
   }
 
   private fun setupMainTabs() {
@@ -1706,8 +1709,8 @@ class MainActivity : AppCompatActivity() {
       "NTE" -> "1080 Snowboarding"
       "NWO" -> "WWF No Mercy"
       else -> {
-        val cleaned = rawHeaderTitle.replace(Regex("[^A-Za-z0-9 '&\-:.!]"), " ")
-          .replace(Regex("\s+"), " ")
+        val cleaned = rawHeaderTitle.replace(Regex("""[^A-Za-z0-9 '&\-:.!]"""), " ")
+          .replace(Regex("""\s+"""), " ")
           .trim()
         if (cleaned.isEmpty()) {
           "Unknown N64 Game"
@@ -1725,7 +1728,7 @@ class MainActivity : AppCompatActivity() {
     if (!cartIdentified || cartGameTitle.isBlank()) return null
     val sanitized = cartGameTitle
       .replace(Regex("[\\/:*?\"<>|]"), " -")
-      .replace(Regex("\s+"), " ")
+      .replace(Regex("""\s+"""), " ")
       .trim()
     return sanitized.ifEmpty { null }
   }

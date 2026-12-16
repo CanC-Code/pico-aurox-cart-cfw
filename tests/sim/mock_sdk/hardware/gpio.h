@@ -12,5 +12,6 @@ void gpio_put(unsigned int gpio, bool value);
 void gpio_pull_up(unsigned int gpio);
 void gpio_disable_pulls(unsigned int gpio);
 void gpio_put_masked(uint32_t mask, uint32_t value);
+void gpio_set_dir_masked(uint32_t mask, uint32_t dir_mask);
 bool gpio_get(unsigned int gpio);
 uint32_t gpio_get_all(void);

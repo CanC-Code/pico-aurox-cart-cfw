@@ -204,6 +204,7 @@ void gpio_disable_pulls(unsigned int gpio) {
   if (gpio < 30u) s_gpio_pullup[gpio] = 0u;
 }
 
+void gpio_set_dir_masked(uint32_t mask, uint32_t dir_mask) { for (unsigned int p = 0u; p < 30u; ++p) { if (mask & (1u << p)) { s_gpio_dir[p] = (dir_mask & (1u << p)) ? GPIO_OUT : GPIO_IN; } } }
 void gpio_put_masked(uint32_t mask, uint32_t value) {
   for (unsigned int p = 0u; p < 30u; ++p) {
     if (mask & (1u << p)) {
@@ -438,7 +439,7 @@ int main(void) {
   assert(vrsp.cart_state == CART_STATE_IDENTIFIED);
   assert(vrsp.is_original_maskrom == 1u);
   assert(vrsp.cfi_detected == 0u);
-  assert(vrsp.save_type_hint == N64P_SAVE_SRAM_32K);
+  assert((vrsp.save_type_hint & 0x0Fu) == N64P_SAVE_SRAM_32K);
   assert(vrsp.header_word0 == 0x80371240u);
   assert(vrsp.header_crc32 == crc32_ieee(s_sim_rom, 64u));
 
@@ -530,7 +531,7 @@ int main(void) {
   rlen = exchange_frame(&st, 5640u, CMD_VERIFY_ORIGINAL, 14u, NULL, 0u, rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   memcpy(&vrsp, rsp + sizeof(n64p_pkt_hdr_t) + 1u, sizeof(vrsp));
-  assert(vrsp.save_type_hint == N64P_SAVE_EEPROM_16K);
+  assert((vrsp.save_type_hint & 0x0Fu) == N64P_SAVE_EEPROM_16K);
 
   n64p_read_range_req_t eep_rreq = {N64P_REGION_EEPROM, {0u, 0u, 0u}, 0u, 16u};
   rlen = exchange_frame(&st, 5650u, CMD_READ_RANGE, 15u, &eep_rreq, sizeof(eep_rreq), rsp, sizeof(rsp));
@@ -556,7 +557,7 @@ int main(void) {
   rlen = exchange_frame(&st, 5680u, CMD_VERIFY_ORIGINAL, 18u, NULL, 0u, rsp, sizeof(rsp));
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   memcpy(&vrsp, rsp + sizeof(n64p_pkt_hdr_t) + 1u, sizeof(vrsp));
-  assert(vrsp.save_type_hint == N64P_SAVE_FLASHRAM_1M);
+  assert((vrsp.save_type_hint & 0x0Fu) == N64P_SAVE_FLASHRAM_1M);
 
   n64p_read_range_req_t fl_rreq = {N64P_REGION_FLASHRAM, {0u, 0u, 0u}, 0u, 16u};
   rlen = exchange_frame(&st, 5690u, CMD_READ_RANGE, 19u, &fl_rreq, sizeof(fl_rreq), rsp, sizeof(rsp));
