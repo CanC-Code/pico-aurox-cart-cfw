@@ -372,13 +372,20 @@ void bus_n64_probe_cart_state(uint8_t *out_cart_state,
   bus_n64_init_safe();
 
   bool remap = false;
-  uint32_t w0 = read_word32_at(0x10000000u, false);
-  if (w0 != N64_HDR_MAGIC_BE) {
+  uint32_t w0 = 0u;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    w0 = read_word32_at(0x10000000u, false);
+    if (w0 == N64_HDR_MAGIC_BE) {
+      remap = false;
+      break;
+    }
     uint32_t w0_remap = read_word32_at(0x10000000u, true);
     if (w0_remap == N64_HDR_MAGIC_BE) {
       w0 = w0_remap;
       remap = true;
+      break;
     }
+    issue_read_array_reset(false);
   }
   issue_read_array_reset(remap);
 

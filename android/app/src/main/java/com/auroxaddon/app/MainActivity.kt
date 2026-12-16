@@ -680,6 +680,11 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private fun cleanAsciiField(raw: String, fallback: String): String {
+    val cleaned = raw.filter { ch -> ch.code in 0x20..0x7E }.trim()
+    return if (cleaned.isNotEmpty()) cleaned else fallback
+  }
+
   private fun toBigEndianPrefix(bytes: ByteArray, len: Int): ByteArray? {
     if (bytes.size < len) return null
     val magic = ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.BIG_ENDIAN).int
@@ -779,7 +784,8 @@ class MainActivity : AppCompatActivity() {
 
   private fun decodeN64Region(bytes: ByteArray): String? {
     val hdr = toBigEndianPrefix(bytes, 0x40) ?: return null
-    val ch = (hdr[0x3E].toInt() and 0xFF).toChar()
+    val rawByte = hdr[0x3E].toInt() and 0xFF
+    val ch = if (rawByte in 0x21..0x7E) rawByte.toChar() else '?'
     return when (ch) {
       'E' -> "NTSC-U"
       'J' -> "NTSC-J"
@@ -824,8 +830,8 @@ class MainActivity : AppCompatActivity() {
       }
       else -> return null
     }
-    val title = String(be, 0x20, 20, Charsets.ISO_8859_1).trim()
-    val code = String(be, 0x3B, 4, Charsets.ISO_8859_1).trim()
+    val title = cleanAsciiField(String(be, 0x20, 20, Charsets.ISO_8859_1), "")
+    val code = cleanAsciiField(String(be, 0x3B, 4, Charsets.ISO_8859_1), "")
     val labelTitle = if (title.isNotEmpty()) title else "UNTITLED"
     val labelCode = if (code.isNotEmpty()) code else "----"
     return "$labelTitle [$labelCode]"
@@ -1402,9 +1408,11 @@ class MainActivity : AppCompatActivity() {
           val code4 = cartCodeAndRegion.substringBefore(" ·").trim()
           val profile = resolveCartProfile(code4, saveHint, hwDetectedRomBytes)
           detectedSaveSpec = profile.saveSpec
+          if (profile.romBytes > 0L) {
+            selectedRomBytes = profile.romBytes
+          }
           val spinnerIdx = romSizeOptions.indexOfFirst { it.bytes == profile.romBytes }
           if (spinnerIdx >= 0) {
-            selectedRomBytes = profile.romBytes
             runOnUiThread {
               if (spinnerRomSize.selectedItemPosition != spinnerIdx) {
                 spinnerRomSize.setSelection(spinnerIdx)
@@ -1686,65 +1694,56 @@ class MainActivity : AppCompatActivity() {
     val eep16k = SaveSpec(region = 2, bytes = 2048L, ext = "eep", label = "EEPROM 16K")
     val sram32k = SaveSpec(region = 1, bytes = 32L * 1024L, ext = "sra", label = "SRAM 32KB")
     val flash1m = SaveSpec(region = 3, bytes = 128L * 1024L, ext = "fla", label = "FlashRAM 128KB")
+    val noCartSave = SaveSpec(region = 1, bytes = 0L, ext = "sra", label = "No On-Cart Save (Ctrl Pak)")
 
     val prefix3 = if (gameCode4.length >= 3) gameCode4.substring(0, 3).uppercase(Locale.US) else ""
     val known = when (prefix3) {
-      "NSM" -> CartProfile(8L * 1024L * 1024L, eep4k)    // Super Mario 64
-      "NKT" -> CartProfile(12L * 1024L * 1024L, eep4k)   // Mario Kart 64
-      "NFX" -> CartProfile(12L * 1024L * 1024L, eep4k)   // Star Fox 64
-      "NWR" -> CartProfile(8L * 1024L * 1024L, eep4k)    // Wave Race 64
-      "NPW" -> CartProfile(8L * 1024L * 1024L, eep4k)    // Pilotwings 64
-      "NGE" -> CartProfile(12L * 1024L * 1024L, eep4k)   // GoldenEye 007
-      "NBK" -> CartProfile(16L * 1024L * 1024L, eep4k)   // Banjo-Kazooie
-      "NDY" -> CartProfile(12L * 1024L * 1024L, eep4k)   // Diddy Kong Racing
-      "NDO" -> CartProfile(32L * 1024L * 1024L, eep16k)  // Donkey Kong 64
-      "NB7" -> CartProfile(32L * 1024L * 1024L, eep16k)  // Banjo-Tooie
-      "NPD" -> CartProfile(32L * 1024L * 1024L, eep16k)  // Perfect Dark
-      "NCF" -> CartProfile(64L * 1024L * 1024L, eep16k)  // Conker's Bad Fur Day
-      "NYS" -> CartProfile(16L * 1024L * 1024L, eep16k)  // Yoshi's Story
-      "NM8" -> CartProfile(32L * 1024L * 1024L, eep16k)  // Mario Tennis
-      "NMV" -> CartProfile(32L * 1024L * 1024L, eep4k)   // Mario Party 3
-      "CZL" -> CartProfile(32L * 1024L * 1024L, sram32k) // Zelda: Ocarina of Time
-      "NAL" -> CartProfile(16L * 1024L * 1024L, sram32k) // Super Smash Bros.
-      "NFZ" -> CartProfile(16L * 1024L * 1024L, sram32k) // F-Zero X
-      "NMF" -> CartProfile(16L * 1024L * 1024L, sram32k) // Mario Golf
-      "NOB" -> CartProfile(32L * 1024L * 1024L, sram32k) // Ogre Battle 64
-      "NRE" -> CartProfile(64L * 1024L * 1024L, sram32k) // Resident Evil 2
-      "NRI" -> CartProfile(16L * 1024L * 1024L, sram32k) // The New Tetris
-      "N3H" -> CartProfile(32L * 1024L * 1024L, sram32k) // Ogre Battle 64 (Alt)
-      "NWL" -> CartProfile(16L * 1024L * 1024L, sram32k) // Waialae Country Club
-      "NWM" -> CartProfile(12L * 1024L * 1024L, eep4k)   // WCW/nWo Revenge
-      "NW2" -> CartProfile(16L * 1024L * 1024L, sram32k) // WCW/nWo World Tour
-      "NWO" -> CartProfile(32L * 1024L * 1024L, sram32k) // WWF No Mercy
-      "NWM" -> CartProfile(32L * 1024L * 1024L, sram32k) // WWF WrestleMania 2000
-      "NTE" -> CartProfile(16L * 1024L * 1024L, sram32k) // 1080 Snowboarding
-      "NP2" -> CartProfile(16L * 1024L * 1024L, eep4k)   // Pokemon Puzzle League
-      "NMP" -> CartProfile(16L * 1024L * 1024L, eep4k)   // Mario Party
-      "NMW" -> CartProfile(32L * 1024L * 1024L, eep4k)   // Mario Party 2
-      "NZS" -> CartProfile(32L * 1024L * 1024L, flash1m) // Zelda: Majora's Mask
-      "NMQ" -> CartProfile(64L * 1024L * 1024L, flash1m) // Paper Mario
-      "NP3" -> CartProfile(64L * 1024L * 1024L, flash1m) // Pokemon Stadium 2
-      "NPO" -> CartProfile(32L * 1024L * 1024L, flash1m) // Pokemon Stadium
-      "NPF" -> CartProfile(16L * 1024L * 1024L, flash1m) // Pokemon Snap
-      "NK4" -> CartProfile(32L * 1024L * 1024L, flash1m) // Kirby 64: The Crystal Shards
-      "NJD" -> CartProfile(32L * 1024L * 1024L, flash1m) // Jet Force Gemini
+      "NSM" -> CartProfile(8L * 1024L * 1024L, eep4k)
+      "NKT" -> CartProfile(12L * 1024L * 1024L, eep4k)
+      "NFX" -> CartProfile(12L * 1024L * 1024L, eep4k)
+      "NWR" -> CartProfile(8L * 1024L * 1024L, eep4k)
+      "NPW" -> CartProfile(8L * 1024L * 1024L, eep4k)
+      "NGE" -> CartProfile(12L * 1024L * 1024L, eep4k)
+      "NBK" -> CartProfile(16L * 1024L * 1024L, eep4k)
+      "NDY" -> CartProfile(12L * 1024L * 1024L, eep4k)
+      "NDO" -> CartProfile(32L * 1024L * 1024L, eep16k)
+      "NB7" -> CartProfile(32L * 1024L * 1024L, eep16k)
+      "NPD" -> CartProfile(32L * 1024L * 1024L, eep16k)
+      "NCF" -> CartProfile(64L * 1024L * 1024L, eep16k)
+      "NYS" -> CartProfile(16L * 1024L * 1024L, eep16k)
+      "NM8" -> CartProfile(32L * 1024L * 1024L, eep16k)
+      "NMV" -> CartProfile(32L * 1024L * 1024L, eep4k)
+      "NRI" -> CartProfile(16L * 1024L * 1024L, sram32k)
+      "CZL" -> CartProfile(32L * 1024L * 1024L, sram32k)
+      "NAL" -> CartProfile(16L * 1024L * 1024L, sram32k)
+      "NFZ" -> CartProfile(16L * 1024L * 1024L, sram32k)
+      "NMF" -> CartProfile(16L * 1024L * 1024L, sram32k)
+      "NOB" -> CartProfile(32L * 1024L * 1024L, sram32k)
+      "NRE" -> CartProfile(64L * 1024L * 1024L, sram32k)
+      "NZS" -> CartProfile(32L * 1024L * 1024L, flash1m)
+      "NMQ" -> CartProfile(64L * 1024L * 1024L, flash1m)
+      "NP3" -> CartProfile(64L * 1024L * 1024L, flash1m)
+      "NPO" -> CartProfile(32L * 1024L * 1024L, flash1m)
+      "NPF" -> CartProfile(16L * 1024L * 1024L, flash1m)
+      "NK4" -> CartProfile(32L * 1024L * 1024L, flash1m)
+      "NJD" -> CartProfile(32L * 1024L * 1024L, flash1m)
       else -> null
     }
-    val dynamicSave = when (fwSaveHint and 0x0F) {
+
+    val hwSave = when (fwSaveHint) {
       1 -> eep4k
       2 -> eep16k
       3 -> sram32k
       4 -> flash1m
-      else -> known?.saveSpec ?: SaveSpec(region = 1, bytes = 0L, ext = "sra", label = "None / Controller Pak")
+      else -> null
     }
-    val dynamicRomBytes = when {
-      // Known table is authoritative — firmware mb_code probe can over-detect
-      // 12 MB titles on 16 MB physical carts as 16 MB.
-      known != null -> known.romBytes
-      hwDetectedRomBytes > 0L -> hwDetectedRomBytes
-      else -> 16L * 1024L * 1024L
+    val resolvedSave = hwSave ?: known?.saveSpec ?: noCartSave
+    val resolvedRom = if (hwDetectedRomBytes > 0L) {
+      hwDetectedRomBytes
+    } else {
+      known?.romBytes ?: (16L * 1024L * 1024L)
     }
-    return CartProfile(romBytes = dynamicRomBytes, saveSpec = dynamicSave)
+    return CartProfile(romBytes = resolvedRom, saveSpec = resolvedSave)
   }
 
   private fun setupMainTabs() {
