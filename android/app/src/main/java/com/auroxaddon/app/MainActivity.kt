@@ -1181,12 +1181,16 @@ class MainActivity : AppCompatActivity() {
           if (infoRsp == null || infoRsp.size < 17 + 16) {
             return@use "Reader timeout on CMD_GET_INFO"
           }
+          appendLog("DBG INFO len=${infoRsp.size} hex=${infoRsp.take(33).joinToString(" ") { "%02x".format(it) }}")
           val infoState = infoRsp[17 + 4].toInt() and 0xFF
           val armedByte = infoRsp[17 + 5].toInt() and 0xFF
           val infoCrc = ByteBuffer.wrap(infoRsp, 17 + 12, 4).order(ByteOrder.LITTLE_ENDIAN).int
           weArmed = (armedByte != 0)
 
           val verRsp = UsbSessionManager.sendVerifyOriginal(fd, nextSeq())
+          if (verRsp != null) {
+            appendLog("DBG VER len=${verRsp.size} hex=${verRsp.take(33).joinToString(" ") { "%02x".format(it) }}")
+          }
           var isOrigMaskRom = false
           var cfiDetected = false
           var saveHint = 0
