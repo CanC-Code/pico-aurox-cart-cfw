@@ -363,7 +363,7 @@ void bus_n64_init_safe(void) {
   gpio_init(N64_COLD_RST_GPIO);
   gpio_set_dir(N64_COLD_RST_GPIO, GPIO_OUT);
   gpio_put(N64_COLD_RST_GPIO, true);
-  busy_wait_ms(20u);
+  busy_wait_ms(50u);
 }
 
 void bus_n64_probe_cart_state(uint8_t *out_cart_state,
