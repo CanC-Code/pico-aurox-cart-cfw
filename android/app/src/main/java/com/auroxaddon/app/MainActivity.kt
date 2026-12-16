@@ -1187,11 +1187,21 @@ class MainActivity : AppCompatActivity() {
           var saveHint = 0
           var finalState = infoState
           var finalCrc = infoCrc
+          hwDetectedRomBytes = 0L
           if (verRsp != null && verRsp.size >= 17 + 16) {
             finalState = verRsp[17 + 0].toInt() and 0xFF
             isOrigMaskRom = (verRsp[17 + 1].toInt() and 0xFF) != 0
             cfiDetected = (verRsp[17 + 2].toInt() and 0xFF) != 0
             saveHint = verRsp[17 + 3].toInt() and 0xFF
+            hwDetectedRomBytes = when ((saveHint shr 4) and 0x0F) {
+              1 -> 4L * 1024L * 1024L
+              2 -> 8L * 1024L * 1024L
+              3 -> 12L * 1024L * 1024L
+              4 -> 16L * 1024L * 1024L
+              5 -> 32L * 1024L * 1024L
+              6 -> 64L * 1024L * 1024L
+              else -> 0L
+            }
             finalCrc = ByteBuffer.wrap(verRsp, 17 + 8, 4).order(ByteOrder.LITTLE_ENDIAN).int
           }
 
@@ -1583,7 +1593,7 @@ class MainActivity : AppCompatActivity() {
       "NJD" -> CartProfile(32L * 1024L * 1024L, flash1m) // Jet Force Gemini
       else -> null
     }
-    val dynamicSave = when (fwSaveHint) {
+    val dynamicSave = when (fwSaveHint and 0x0F) {
       1 -> eep4k
       2 -> eep16k
       3 -> sram32k
