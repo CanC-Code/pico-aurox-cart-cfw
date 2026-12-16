@@ -13,7 +13,7 @@ extern "C" {
 #define N64P_DEFAULT_ARM_MS   10000u
 
 #define N64P_WE_GPIO          18u
-#define N64P_LED_GPIO         26u
+#define N64P_LED_GPIO         29u
 
 typedef enum n64p_cmd_e {
   CMD_GET_INFO        = 0x01u,
