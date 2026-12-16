@@ -121,11 +121,13 @@ static void latch_address_32(uint32_t addr, bool remap_pi) {
 static uint16_t read_word16_at(uint32_t addr, bool remap_pi) {
   latch_address_32(addr, remap_pi);
   set_ad_bus_input();
+  busy_wait_us_32(1u);
 
   gpio_put(N64_RD_GPIO, false);
-  busy_wait_us_32(1u);
+  busy_wait_us_32(2u);
   uint16_t val = (uint16_t)(gpio_get_all() & 0xFFFFu);
   gpio_put(N64_RD_GPIO, true);
+  busy_wait_us_32(1u);
   return val;
 }
 
