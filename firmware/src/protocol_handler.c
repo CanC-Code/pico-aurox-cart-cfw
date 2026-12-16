@@ -8,7 +8,7 @@
 #include "tusb.h"
 
 #define PROTO_RX_CAP 4200u
-#define PROTO_TX_CAP 256u
+#define PROTO_TX_CAP 4128u
 
 static uint8_t s_rx_buf[PROTO_RX_CAP];
 static size_t  s_rx_len = 0u;
