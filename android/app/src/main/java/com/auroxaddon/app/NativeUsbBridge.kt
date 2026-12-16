@@ -5,8 +5,8 @@ object NativeUsbBridge {
     System.loadLibrary("n64p_jni")
   }
 
-  const val EP_VENDOR_OUT: Int = 0x02
-  const val EP_VENDOR_IN: Int = 0x82
+  const val EP_VENDOR_OUT: Int = 0x01
+  const val EP_VENDOR_IN: Int = 0x81
 
   const val CMD_GET_INFO: Int = 0x01
   const val CMD_VERIFY_ORIGINAL: Int = 0x02
