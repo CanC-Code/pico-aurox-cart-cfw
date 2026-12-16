@@ -99,22 +99,20 @@ static void latch_address_32(uint32_t addr, bool remap_pi) {
 
   gpio_init(alel_pin);
   gpio_set_dir(alel_pin, GPIO_OUT);
-  gpio_put(alel_pin, false);
-
   gpio_init(aleh_pin);
   gpio_set_dir(aleh_pin, GPIO_OUT);
-  gpio_put(aleh_pin, false);
 
-  /* Latch upper 16 bits on ALE_H falling edge */
-  set_ad_bus_output((uint16_t)(addr >> 16));
+  /* Match Auroxin v2.1 cascaded 74LVC16373 latch sequence:
+   * Assert both ALEH and ALEL HIGH, present upper 16 bits, drop ALEH LOW,
+   * present lower 16 bits, then drop ALEL LOW. */
   gpio_put(aleh_pin, true);
+  gpio_put(alel_pin, true);
+  set_ad_bus_output((uint16_t)(addr >> 16));
   busy_wait_us_32(1u);
   gpio_put(aleh_pin, false);
   busy_wait_us_32(1u);
 
-  /* Latch lower 16 bits on ALE_L falling edge */
   set_ad_bus_output((uint16_t)(addr & 0xFFFFu));
-  gpio_put(alel_pin, true);
   busy_wait_us_32(1u);
   gpio_put(alel_pin, false);
   busy_wait_us_32(1u);
@@ -355,8 +353,9 @@ void bus_n64_init_safe(void) {
   gpio_pull_up(N64_CIC_DIO_GPIO);
 
   gpio_init(N64_COLD_RST_GPIO);
-  gpio_set_dir(N64_COLD_RST_GPIO, GPIO_IN);
-  gpio_pull_up(N64_COLD_RST_GPIO);
+  gpio_set_dir(N64_COLD_RST_GPIO, GPIO_OUT);
+  gpio_put(N64_COLD_RST_GPIO, true);
+  busy_wait_ms(20u);
 }
 
 void bus_n64_probe_cart_state(uint8_t *out_cart_state,
