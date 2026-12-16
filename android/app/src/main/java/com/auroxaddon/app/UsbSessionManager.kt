@@ -285,7 +285,7 @@ object UsbSessionManager {
       cmd = NativeUsbBridge.CMD_READ_RANGE,
       seq = seq,
       payload = payload,
-      rxCapacity = 256
+      rxCapacity = maxOf(256, length + 32)
     )
   }
 
@@ -312,9 +312,17 @@ object UsbSessionManager {
     }
     val internalFile = File(backupDir, fileName)
     val digest = MessageDigest.getInstance("SHA-256")
-    val maxChunk = 224
+    val maxChunk = 4096
     var offset = 0L
     var seq = 100
+    val rxBuf = ByteArray(maxChunk + 32)
+    val payloadBuf = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+
+    val claimRc = NativeUsbBridge.claimInterface(fd, VENDOR_INTERFACE_NUM)
+    if (claimRc < 0) {
+      internalFile.delete()
+      return Result.failure(IllegalStateException("Failed to claim USB vendor interface (rc=$claimRc)"))
+    }
 
     try {
       internalFile.outputStream().buffered().use { out ->
@@ -324,29 +332,54 @@ object UsbSessionManager {
             return Result.failure(IllegalStateException("Dump cancelled by user"))
           }
           val chunk = minOf(totalBytes - offset, maxChunk.toLong()).toInt()
-          val rsp = sendReadRange(
-            fd = fd,
+          payloadBuf.clear()
+          payloadBuf.put(region.toByte())
+          payloadBuf.put(0.toByte())
+          payloadBuf.put(0.toByte())
+          payloadBuf.put(0.toByte())
+          payloadBuf.putInt(offset.toInt())
+          payloadBuf.putInt(chunk)
+          val frame = NativeUsbBridge.buildPacket(
+            cmd = NativeUsbBridge.CMD_READ_RANGE,
             seq = seq++,
-            region = region,
-            offset = offset.toInt(),
-            length = chunk
+            payload = payloadBuf.array()
           ) ?: run {
             internalFile.delete()
-            return Result.failure(IllegalStateException("USB read timeout at offset 0x${offset.toString(16)}"))
+            return Result.failure(IllegalStateException("Failed to build CMD_READ_RANGE packet"))
           }
-          if (rsp.size < 17 + chunk) {
+
+          val written = NativeUsbBridge.bulkTransfer(
+            fd = fd,
+            endpoint = NativeUsbBridge.EP_VENDOR_OUT,
+            buffer = frame,
+            length = frame.size,
+            timeoutMs = 1500
+          )
+          if (written != frame.size) {
             internalFile.delete()
-            return Result.failure(IllegalStateException("Short packet (${rsp.size} B) at offset 0x${offset.toString(16)}"))
+            return Result.failure(IllegalStateException("USB write timeout at offset 0x${offset.toString(16)}"))
           }
-          val status = rsp[16].toInt() and 0xFF
+
+          val read = NativeUsbBridge.bulkTransfer(
+            fd = fd,
+            endpoint = NativeUsbBridge.EP_VENDOR_IN,
+            buffer = rxBuf,
+            length = rxBuf.size,
+            timeoutMs = 1500
+          )
+          if (read < 17 + chunk) {
+            internalFile.delete()
+            return Result.failure(IllegalStateException("USB read timeout/short ($read B) at offset 0x${offset.toString(16)}"))
+          }
+          val status = rxBuf[16].toInt() and 0xFF
           if (status != 0) {
             internalFile.delete()
             return Result.failure(IllegalStateException("Device status=$status at offset 0x${offset.toString(16)} (check cart seating)"))
           }
-          out.write(rsp, 17, chunk)
-          digest.update(rsp, 17, chunk)
+          out.write(rxBuf, 17, chunk)
+          digest.update(rxBuf, 17, chunk)
           offset += chunk.toLong()
-          if (offset % (64L * 1024L) == 0L || offset == totalBytes) {
+          if (offset % (16L * 1024L) == 0L || offset == totalBytes) {
             onProgress(offset, totalBytes)
           }
         }
@@ -354,6 +387,8 @@ object UsbSessionManager {
     } catch (t: Throwable) {
       internalFile.delete()
       return Result.failure(t)
+    } finally {
+      NativeUsbBridge.releaseInterface(fd, VENDOR_INTERFACE_NUM)
     }
 
     val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
