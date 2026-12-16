@@ -609,8 +609,17 @@ uint8_t bus_n64_read_range(uint8_t region, uint32_t offset,
     return STATUS_OK;
   }
 
-  uint32_t base = (region == N64P_REGION_ROM) ? (0x10000000u + offset) : (0x08000000u + offset);
+  uint32_t region_base = (region == N64P_REGION_ROM) ? 0x10000000u : 0x08000000u;
+  if (offset > (UINT32_MAX - region_base) || (uint32_t)len > (UINT32_MAX - (region_base + offset))) {
+    return STATUS_ERR_BAD_REQ;
+  }
+  uint32_t base = region_base + offset;
   uint16_t i = 0u;
+  if ((base & 1u) != 0u) {
+    uint16_t word = read_word16_at(base - 1u, remap);
+    dst[0] = (uint8_t)(word & 0xFFu);
+    i = 1u;
+  }
   while ((uint16_t)(i + 1u) < len) {
     uint16_t word = read_word16_at(base + i, remap);
     dst[i] = (uint8_t)(word >> 8);
