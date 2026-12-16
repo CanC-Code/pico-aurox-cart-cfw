@@ -14,6 +14,7 @@ typedef struct proto_state_s {
   uint32_t header_word0;
   uint32_t header_crc32;
   uint32_t arm_deadline_ms;
+  uint32_t last_activity_ms;
 } proto_state_t;
 
 void proto_init(proto_state_t *state, uint32_t now_ms);

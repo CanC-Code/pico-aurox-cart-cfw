@@ -95,6 +95,7 @@ static void send_response(uint8_t cmd, uint16_t seq, uint8_t status,
 
 static void handle_packet(proto_state_t *state, uint32_t now_ms,
                           const n64p_pkt_hdr_t *hdr, const uint8_t *payload) {
+  state->last_activity_ms = now_ms;
   if (hdr->version != N64P_VERSION || hdr->payload_len > N64P_MAX_PAYLOAD) {
     send_response(hdr->cmd, hdr->seq, STATUS_ERR_BAD_REQ, NULL, 0u);
     return;
