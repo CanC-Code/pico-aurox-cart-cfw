@@ -302,6 +302,22 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private val selectOutputFolderLauncher = registerForActivityResult(
+    ActivityResultContracts.OpenDocumentTree()
+  ) { uri ->
+    if (uri == null) return@registerForActivityResult
+    runCatching {
+      contentResolver.takePersistableUriPermission(
+        uri,
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+      )
+    }
+    UsbSessionManager.setCustomOutputTreeUri(this@MainActivity, uri)
+    lastActionText = "Output folder set: ${UsbSessionManager.describeOutputDestination(this@MainActivity)}"
+    appendLog(lastActionText)
+    updateBadgesAndTelemetry()
+  }
+
   private val selectRomImageLauncher = registerForActivityResult(
     ActivityResultContracts.OpenDocument()
   ) { uri: Uri? ->
@@ -509,6 +525,10 @@ class MainActivity : AppCompatActivity() {
       startDumpJob(region = spec.region, totalBytes = spec.bytes, prefix = "n64_save", ext = spec.ext, exactBaseName = baseName)
     }
 
+    findViewById<MaterialButton>(R.id.btnDumpBoth).setOnClickListener {
+      startDumpBothJob()
+    }
+
     findViewById<MaterialButton>(R.id.btnFlashCustomBootsel).setOnClickListener {
       startBootselFlashJob(target = FirmwareTarget.CUSTOM_DUMPER, label = "Custom CFW UF2")
     }
@@ -604,6 +624,17 @@ class MainActivity : AppCompatActivity() {
 
     findViewById<MaterialButton>(R.id.btnSelectSaveImage).setOnClickListener {
       selectSaveImageLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+    }
+
+    findViewById<MaterialButton>(R.id.btnSelectOutputFolder).setOnClickListener {
+      selectOutputFolderLauncher.launch(null)
+    }
+
+    findViewById<MaterialButton>(R.id.btnResetOutputFolder).setOnClickListener {
+      UsbSessionManager.setCustomOutputTreeUri(this, null)
+      lastActionText = "Output folder reset to Downloads/PicoAuroxCartCFW"
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
     }
 
     findViewById<MaterialButton>(R.id.btnFlashSave).setOnClickListener {
@@ -971,6 +1002,99 @@ class MainActivity : AppCompatActivity() {
         onSuccess = { written -> "Flashed & verified $written bytes [$normMode] ($selectedRomLabel); /WE locked" },
         onFailure = { err -> "Flash aborted [$normMode]: ${err.message} (/WE locked)" }
       )
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+    }
+  }
+
+  private fun startDumpBothJob() {
+    activeJob?.cancel()
+    activeJob = lifecycleScope.launch {
+      val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
+      val pfd = if (node != null) ensureUsbAccessOrRequest(node) else null
+      if (pfd == null) {
+        lastActionText = "Dump Both blocked: no vendor USB node attached"
+        appendLog(lastActionText)
+        updateBadgesAndTelemetry()
+        return@launch
+      }
+
+      val spec = detectedSaveSpec
+      val saveTotal = spec.bytes
+      val romTotal = selectedRomBytes
+      val baseName = buildEmulatorBaseName()
+
+      cardProgress.visibility = View.VISIBLE
+      txtProgressTitle.text = "Dumping ROM + Save (${romTotal / 1024L} KB + ${saveTotal / 1024L} KB)"
+      progressBar.progress = 0
+      txtProgressDetail.text = "Starting..."
+
+      val bothResult = withContext(Dispatchers.IO) {
+        pfd.use { descriptor ->
+          val fd = descriptor.fd
+          val romRes = UsbSessionManager.dumpRegionToExports(
+            context = this@MainActivity,
+            fd = fd,
+            region = 0,
+            totalBytes = romTotal,
+            filePrefix = "n64_rom",
+            extension = "z64",
+            exactExportBaseName = baseName,
+            isCancelled = { !coroutineContext[Job]?.isActive!! },
+            onProgress = { done, total ->
+              runOnUiThread {
+                val pct = ((done * 100L) / total).toInt()
+                progressBar.progress = ((done * 500L) / total).toInt()
+                txtProgressDetail.text = "ROM $done / $total bytes ($pct%)"
+              }
+            }
+          )
+          if (romRes.isFailure || saveTotal <= 0L) {
+            romRes to null
+          } else {
+            val saveRes = UsbSessionManager.dumpRegionToExports(
+              context = this@MainActivity,
+              fd = fd,
+              region = spec.region,
+              totalBytes = saveTotal,
+              filePrefix = "n64_save",
+              extension = spec.ext,
+              exactExportBaseName = baseName,
+              isCancelled = { !coroutineContext[Job]?.isActive!! },
+              onProgress = { done, total ->
+                runOnUiThread {
+                  val pct = ((done * 100L) / total).toInt()
+                  progressBar.progress = 500 + ((done * 500L) / total).toInt()
+                  txtProgressDetail.text = "Save $done / $total bytes ($pct%)"
+                }
+              }
+            )
+            romRes to saveRes
+          }
+        }
+      }
+
+      cardProgress.visibility = View.GONE
+      val romRes = bothResult.first
+      val saveRes = bothResult.second
+      val summary = buildString {
+        append(romRes.fold(
+          onSuccess = { r -> "Saved ${r.locationLabel} (${r.sha256Hex.take(12)}...)" },
+          onFailure = { err -> "ROM failed: ${err.message}" }
+        ))
+        if (saveRes != null) {
+          append(" | ")
+          append(saveRes.fold(
+            onSuccess = { r -> "Saved ${r.locationLabel} (${r.sha256Hex.take(12)}...)" },
+            onFailure = { err -> "Save failed: ${err.message}" }
+          ))
+        } else if (saveTotal <= 0L) {
+          append(" | Save skipped (no save type detected)")
+        } else {
+          append(" | Save skipped (ROM failed)")
+        }
+      }
+      lastActionText = summary
       appendLog(lastActionText)
       updateBadgesAndTelemetry()
     }
