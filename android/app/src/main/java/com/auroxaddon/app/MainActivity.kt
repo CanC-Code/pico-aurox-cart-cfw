@@ -200,6 +200,10 @@ class MainActivity : AppCompatActivity() {
     val existing = UsbSessionManager.openDeviceFd(this, bridgeService, node)
     if (existing != null) return existing
 
+    if (bridgeService != null) {
+      return null
+    }
+
     if (onGrantedRetry != null) {
       pendingUsbRetryAction = onGrantedRetry
     }
@@ -495,12 +499,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     findViewById<MaterialButton>(R.id.btnDumpHeader).setOnClickListener {
-      startDumpJob(region = 0, totalBytes = selectedRomBytes, prefix = "n64_rom", ext = "z64")
+      val baseName = buildEmulatorBaseName()
+      startDumpJob(region = 0, totalBytes = selectedRomBytes, prefix = "n64_rom", ext = "z64", exactBaseName = baseName)
     }
 
     findViewById<MaterialButton>(R.id.btnDumpSave).setOnClickListener {
       val spec = detectedSaveSpec
-      startDumpJob(region = spec.region, totalBytes = spec.bytes, prefix = "n64_save", ext = spec.ext)
+      val baseName = buildEmulatorBaseName()
+      startDumpJob(region = spec.region, totalBytes = spec.bytes, prefix = "n64_save", ext = spec.ext, exactBaseName = baseName)
     }
 
     findViewById<MaterialButton>(R.id.btnFlashCustomBootsel).setOnClickListener {
@@ -970,7 +976,7 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
-  private fun startDumpJob(region: Int, totalBytes: Long, prefix: String, ext: String) {
+  private fun startDumpJob(region: Int, totalBytes: Long, prefix: String, ext: String, exactBaseName: String? = null) {
     activeJob?.cancel()
     activeJob = lifecycleScope.launch {
       val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
@@ -982,8 +988,9 @@ class MainActivity : AppCompatActivity() {
         return@launch
       }
 
+      val displayLabel = if (!exactBaseName.isNullOrBlank()) "$exactBaseName.$ext" else "$prefix.$ext"
       cardProgress.visibility = View.VISIBLE
-      txtProgressTitle.text = "Dumping ${totalBytes / 1024L} KB ($prefix.$ext)"
+      txtProgressTitle.text = "Dumping ${totalBytes / 1024L} KB ($displayLabel)"
       progressBar.progress = 0
       txtProgressDetail.text = "0 / $totalBytes bytes (0%)"
 
@@ -996,6 +1003,7 @@ class MainActivity : AppCompatActivity() {
             totalBytes = totalBytes,
             filePrefix = prefix,
             extension = ext,
+            exactExportBaseName = exactBaseName,
             isCancelled = { !coroutineContext[Job]?.isActive!! },
             onProgress = { done, total ->
               runOnUiThread {
@@ -1242,8 +1250,8 @@ class MainActivity : AppCompatActivity() {
               val rawTitle = String(beHdr, 0x20, 20, Charsets.ISO_8859_1).trim()
               val rawCode = String(beHdr, 0x3B, 4, Charsets.ISO_8859_1).trim()
               val reg = decodeN64Region(romBuf) ?: "UNK"
-              cartGameTitle = if (rawTitle.isNotEmpty()) rawTitle else "UNKNOWN N64 TITLE"
               cartCodeAndRegion = "${if (rawCode.isNotEmpty()) rawCode else "----"} · $reg"
+              cartGameTitle = resolveCanonicalGameTitle(rawCode, rawTitle, reg)
               cartCicLabel = detectCicFromBootcode(romBuf) ?: "CIC-UNK"
               cartHeaderChecksums = formatHeaderChecksums(romBuf) ?: ""
             }
@@ -1554,6 +1562,17 @@ class MainActivity : AppCompatActivity() {
       "NMF" -> CartProfile(16L * 1024L * 1024L, sram32k) // Mario Golf
       "NOB" -> CartProfile(32L * 1024L * 1024L, sram32k) // Ogre Battle 64
       "NRE" -> CartProfile(64L * 1024L * 1024L, sram32k) // Resident Evil 2
+      "NRI" -> CartProfile(16L * 1024L * 1024L, sram32k) // The New Tetris
+      "N3H" -> CartProfile(32L * 1024L * 1024L, sram32k) // Ogre Battle 64 (Alt)
+      "NWL" -> CartProfile(16L * 1024L * 1024L, sram32k) // Waialae Country Club
+      "NWM" -> CartProfile(12L * 1024L * 1024L, eep4k)   // WCW/nWo Revenge
+      "NW2" -> CartProfile(16L * 1024L * 1024L, sram32k) // WCW/nWo World Tour
+      "NWO" -> CartProfile(32L * 1024L * 1024L, sram32k) // WWF No Mercy
+      "NWM" -> CartProfile(32L * 1024L * 1024L, sram32k) // WWF WrestleMania 2000
+      "NTE" -> CartProfile(16L * 1024L * 1024L, sram32k) // 1080 Snowboarding
+      "NP2" -> CartProfile(16L * 1024L * 1024L, eep4k)   // Pokemon Puzzle League
+      "NMP" -> CartProfile(16L * 1024L * 1024L, eep4k)   // Mario Party
+      "NMW" -> CartProfile(32L * 1024L * 1024L, eep4k)   // Mario Party 2
       "NZS" -> CartProfile(32L * 1024L * 1024L, flash1m) // Zelda: Majora's Mask
       "NMQ" -> CartProfile(64L * 1024L * 1024L, flash1m) // Paper Mario
       "NP3" -> CartProfile(64L * 1024L * 1024L, flash1m) // Pokemon Stadium 2
@@ -1633,4 +1652,81 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private fun resolveCanonicalGameTitle(gameCode4: String, rawHeaderTitle: String, regionLabel: String): String {
+    val prefix3 = if (gameCode4.length >= 3) gameCode4.substring(0, 3).uppercase(Locale.US) else ""
+    val regChar = if (gameCode4.length >= 4) gameCode4[3].uppercaseChar() else ' '
+    val regionTag = when (regChar) {
+      'E' -> "USA"
+      'J' -> "Japan"
+      'P' -> "Europe"
+      'D' -> "Germany"
+      'F' -> "France"
+      'I' -> "Italy"
+      'S' -> "Spain"
+      'U' -> "Australia"
+      else -> when (regionLabel) {
+        "NTSC-U" -> "USA"
+        "NTSC-J" -> "Japan"
+        "PAL" -> "Europe"
+        else -> ""
+      }
+    }
+    val baseTitle = when (prefix3) {
+      "NRI" -> "The New Tetris"
+      "NSM" -> "Super Mario 64"
+      "NKT" -> "Mario Kart 64"
+      "NFX" -> "Star Fox 64"
+      "NWR" -> "Wave Race 64"
+      "NPW" -> "Pilotwings 64"
+      "NGE" -> "GoldenEye 007"
+      "NBK" -> "Banjo-Kazooie"
+      "NB7" -> "Banjo-Tooie"
+      "NDY" -> "Diddy Kong Racing"
+      "NDO" -> "Donkey Kong 64"
+      "NPD" -> "Perfect Dark"
+      "NCF" -> "Conker's Bad Fur Day"
+      "NYS" -> "Yoshi's Story"
+      "NM8" -> "Mario Tennis"
+      "NMP" -> "Mario Party"
+      "NMW" -> "Mario Party 2"
+      "NMV" -> "Mario Party 3"
+      "CZL" -> "The Legend of Zelda - Ocarina of Time"
+      "NZS" -> "The Legend of Zelda - Majora's Mask"
+      "NAL" -> "Super Smash Bros."
+      "NFZ" -> "F-Zero X"
+      "NMF" -> "Mario Golf"
+      "NOB" -> "Ogre Battle 64 - Person of Lordly Caliber"
+      "NRE" -> "Resident Evil 2"
+      "NMQ" -> "Paper Mario"
+      "NP3" -> "Pokemon Stadium 2"
+      "NPO" -> "Pokemon Stadium"
+      "NPF" -> "Pokemon Snap"
+      "NK4" -> "Kirby 64 - The Crystal Shards"
+      "NJD" -> "Jet Force Gemini"
+      "NTE" -> "1080 Snowboarding"
+      "NWO" -> "WWF No Mercy"
+      else -> {
+        val cleaned = rawHeaderTitle.replace(Regex("[^A-Za-z0-9 '&\-:.!]"), " ")
+          .replace(Regex("\s+"), " ")
+          .trim()
+        if (cleaned.isEmpty()) {
+          "Unknown N64 Game"
+        } else {
+          cleaned.lowercase(Locale.US).split(" ").joinToString(" ") { word ->
+            word.replaceFirstChar { ch -> ch.titlecase(Locale.US) }
+          }
+        }
+      }
+    }
+    return if (regionTag.isNotEmpty()) "$baseTitle ($regionTag)" else baseTitle
+  }
+
+  private fun buildEmulatorBaseName(): String? {
+    if (!cartIdentified || cartGameTitle.isBlank()) return null
+    val sanitized = cartGameTitle
+      .replace(Regex("[\\/:*?\"<>|]"), " -")
+      .replace(Regex("\s+"), " ")
+      .trim()
+    return sanitized.ifEmpty { null }
+  }
 }

@@ -296,6 +296,7 @@ object UsbSessionManager {
     totalBytes: Long,
     filePrefix: String,
     extension: String,
+    exactExportBaseName: String? = null,
     isCancelled: () -> Boolean,
     onProgress: (bytesDone: Long, totalBytes: Long) -> Unit
   ): Result<DumpExportResult> {
@@ -303,14 +304,19 @@ object UsbSessionManager {
       return Result.failure(IllegalArgumentException("Invalid dump length: $totalBytes"))
     }
     val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-    val fileName = "${filePrefix}_${stamp}.${extension}"
-    val shaFileName = "${fileName}.sha256"
+    val cleanBase = exactExportBaseName
+      ?.replace(Regex("[\\/:*?\"<>|]"), "_")
+      ?.trim()
+      ?.takeIf { it.isNotEmpty() }
+    val internalFileName = if (cleanBase != null) "${cleanBase}_${stamp}.${extension}" else "${filePrefix}_${stamp}.${extension}"
+    val exportFileName = if (cleanBase != null) "${cleanBase}.${extension}" else internalFileName
+    val shaFileName = "${exportFileName}.sha256"
 
     val backupDir = File(context.filesDir, "verified_backups")
     if (!backupDir.exists()) {
       backupDir.mkdirs()
     }
-    val internalFile = File(backupDir, fileName)
+    val internalFile = File(backupDir, internalFileName)
     val digest = MessageDigest.getInstance("SHA-256")
     val maxChunk = 4096
     var offset = 0L
@@ -392,17 +398,17 @@ object UsbSessionManager {
     }
 
     val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
-    File(backupDir, "${fileName}.sha256").writeText("$shaHex  $fileName\n")
+    File(backupDir, "${internalFileName}.sha256").writeText("$shaHex  $internalFileName\n")
     val backupRec = BackupRecord(
       backupFile = internalFile,
       byteCount = totalBytes,
       sha256Hex = shaHex
     )
 
-    val locationLabel = exportFileToDownloads(context, internalFile, fileName, shaFileName, shaHex)
+    val locationLabel = exportFileToDownloads(context, internalFile, exportFileName, shaFileName, shaHex)
     return Result.success(
       DumpExportResult(
-        fileName = fileName,
+        fileName = exportFileName,
         bytesWritten = totalBytes,
         sha256Hex = shaHex,
         locationLabel = locationLabel,
@@ -422,6 +428,11 @@ object UsbSessionManager {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val resolver = context.contentResolver
         val relPath = Environment.DIRECTORY_DOWNLOADS + "/PicoAuroxCartCFW"
+        runCatching {
+          val delSel = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+          resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, delSel, arrayOf(fileName, "%PicoAuroxCartCFW%"))
+          resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, delSel, arrayOf(shaFileName, "%PicoAuroxCartCFW%"))
+        }
         val values = ContentValues().apply {
           put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
           put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
