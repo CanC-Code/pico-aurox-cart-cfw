@@ -171,7 +171,10 @@ object UsbSessionManager {
     val dev = findUsbDevice(context, node) ?: return false
     if (usbManager.hasPermission(dev)) return true
     val intent = Intent(action).apply { setPackage(context.packageName) }
-    val flags = PendingIntent.FLAG_IMMUTABLE
+    // Android 12+ requires FLAG_MUTABLE here: UsbManager.requestPermission
+    // fills in EXTRA_PERMISSION_GRANTED and EXTRA_DEVICE on delivery.
+    // FLAG_IMMUTABLE strips those extras and the grant is silently lost.
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
     val pi = PendingIntent.getBroadcast(context, requestCode, intent, flags)
     usbManager.requestPermission(dev, pi)
     return false
