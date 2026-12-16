@@ -1539,6 +1539,10 @@ class MainActivity : AppCompatActivity() {
     setActionReady(R.id.btnFlashSave, canReadCart && weArmed && selectedSaveBytesData != null)
   }
   private fun appendLog(line: String) {
+    if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+      runOnUiThread { appendLog(line) }
+      return
+    }
     val stamp = timeFmt.format(Date())
     logLines.addLast("[$stamp] $line")
     while (logLines.size > 40) {
