@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
@@ -71,6 +73,47 @@ object UsbSessionManager {
   const val PID_RPI_RP2_BOOTSEL: Int = 0x0003
   const val PID_AUROX_CFW_VENDOR: Int = 0x4A64
   private const val VENDOR_INTERFACE_NUM: Int = 0
+  private const val PREFS_NAME: String = "pico_aurox_prefs"
+  private const val KEY_OUTPUT_TREE_URI: String = "output_tree_uri"
+  private const val KEY_SPLIT_SUBFOLDERS: String = "split_subfolders"
+
+  fun getCustomOutputTreeUri(context: Context): Uri? {
+    val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getString(KEY_OUTPUT_TREE_URI, null) ?: return null
+    return runCatching { Uri.parse(raw) }.getOrNull()
+  }
+
+  fun setCustomOutputTreeUri(context: Context, uri: Uri?) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().apply {
+      if (uri == null) remove(KEY_OUTPUT_TREE_URI)
+      else putString(KEY_OUTPUT_TREE_URI, uri.toString())
+      apply()
+    }
+  }
+
+  fun isSplitSubfoldersEnabled(context: Context): Boolean {
+    return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .getBoolean(KEY_SPLIT_SUBFOLDERS, true)
+  }
+
+  fun setSplitSubfoldersEnabled(context: Context, enabled: Boolean) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+      .putBoolean(KEY_SPLIT_SUBFOLDERS, enabled)
+      .apply()
+  }
+
+  fun describeOutputDestination(context: Context): String {
+    val treeUri = getCustomOutputTreeUri(context)
+    val splitNote = if (isSplitSubfoldersEnabled(context)) " [ROMs/ & Saves/]" else ""
+    if (treeUri != null) {
+      val doc = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
+      if (doc != null && doc.exists() && doc.canWrite()) {
+        val label = doc.name ?: treeUri.lastPathSegment ?: "Custom Folder"
+        return "Custom: $label$splitNote"
+      }
+    }
+    return "Downloads/PicoAuroxCartCFW$splitNote"
+  }
 
   fun findCandidateDevices(context: Context): List<DiscoveredUsbNode> {
     val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
@@ -405,7 +448,7 @@ object UsbSessionManager {
       sha256Hex = shaHex
     )
 
-    val locationLabel = exportFileToDownloads(context, internalFile, exportFileName, shaFileName, shaHex)
+    val locationLabel = exportFileToDestination(context, internalFile, exportFileName, shaFileName, shaHex, isRom = (region == 0))
     return Result.success(
       DumpExportResult(
         fileName = exportFileName,
@@ -417,17 +460,71 @@ object UsbSessionManager {
     )
   }
 
+  private fun writeToDocumentTree(
+    context: Context,
+    treeUri: Uri,
+    sourceFile: File,
+    fileName: String,
+    shaFileName: String,
+    shaHex: String,
+    subDirName: String?
+  ): String? {
+    val root = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull() ?: return null
+    if (!root.exists() || !root.canWrite()) return null
+    val targetDir = if (!subDirName.isNullOrBlank()) {
+      root.findFile(subDirName)?.takeIf { it.isDirectory } ?: root.createDirectory(subDirName) ?: root
+    } else {
+      root
+    }
+    targetDir.findFile(fileName)?.delete()
+    val outDoc = targetDir.createFile("application/octet-stream", fileName) ?: return null
+    context.contentResolver.openOutputStream(outDoc.uri)?.use { out ->
+      sourceFile.inputStream().use { input -> input.copyTo(out) }
+    } ?: return null
+
+    targetDir.findFile(shaFileName)?.delete()
+    targetDir.createFile("text/plain", shaFileName)?.let { shaDoc ->
+      context.contentResolver.openOutputStream(shaDoc.uri)?.use { out ->
+        out.write("$shaHex  $fileName\n".toByteArray())
+      }
+    }
+    val rootLabel = root.name ?: "CustomFolder"
+    val subPrefix = if (targetDir != root && !subDirName.isNullOrBlank()) "$subDirName/" else ""
+    return "$rootLabel/$subPrefix$fileName"
+  }
+
+  private fun exportFileToDestination(
+    context: Context,
+    sourceFile: File,
+    fileName: String,
+    shaFileName: String,
+    shaHex: String,
+    isRom: Boolean
+  ): String {
+    val split = isSplitSubfoldersEnabled(context)
+    val subDir = if (split) (if (isRom) "ROMs" else "Saves") else null
+    val treeUri = getCustomOutputTreeUri(context)
+    if (treeUri != null) {
+      val customLabel = runCatching {
+        writeToDocumentTree(context, treeUri, sourceFile, fileName, shaFileName, shaHex, subDir)
+      }.getOrNull()
+      if (customLabel != null) return customLabel
+    }
+    return exportFileToDownloads(context, sourceFile, fileName, shaFileName, shaHex, subDir)
+  }
+
   private fun exportFileToDownloads(
     context: Context,
     sourceFile: File,
     fileName: String,
     shaFileName: String,
-    shaHex: String
+    shaHex: String,
+    subDirName: String? = null
   ): String {
     return try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val resolver = context.contentResolver
-        val relPath = Environment.DIRECTORY_DOWNLOADS + "/PicoAuroxCartCFW"
+        val relPath = Environment.DIRECTORY_DOWNLOADS + "/PicoAuroxCartCFW" + (if (!subDirName.isNullOrBlank()) "/$subDirName" else "")
         runCatching {
           val delSel = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
           resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, delSel, arrayOf(fileName, "%PicoAuroxCartCFW%"))
@@ -453,7 +550,7 @@ object UsbSessionManager {
               out.write("$shaHex  $fileName\n".toByteArray())
             }
           }
-          "Downloads/PicoAuroxCartCFW/$fileName"
+          "Downloads/PicoAuroxCartCFW/" + (if (!subDirName.isNullOrBlank()) "$subDirName/" else "") + fileName
         } else {
           sourceFile.absolutePath
         }

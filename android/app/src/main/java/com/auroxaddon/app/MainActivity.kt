@@ -1377,6 +1377,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     txtLastAction.text = lastActionText
+    txtOutputFolder.text = "Output Dir: ${UsbSessionManager.describeOutputDestination(this)}"
 
     when {
       vendorCount == 0 && bootselCount == 0 -> {
@@ -1512,6 +1513,7 @@ class MainActivity : AppCompatActivity() {
     setActionReady(R.id.btnDumpHeader, canReadCart)
     setActionReady(R.id.btnProbeFlash, hasReader)
     setActionReady(R.id.btnDumpSave, canReadCart && detectedSaveSpec.bytes > 0L)
+    setActionReady(R.id.btnDumpBoth, canReadCart)
     setActionReady(R.id.btnStageBackupAndConfirm, isWritableCart)
     setActionReady(R.id.btnArmWrite, isWritableCart && twoStepConfirmed)
     setActionReady(R.id.btnDisarmWrite, weArmed)
