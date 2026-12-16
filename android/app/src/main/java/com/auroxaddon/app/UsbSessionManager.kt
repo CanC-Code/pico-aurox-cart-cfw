@@ -260,6 +260,7 @@ object UsbSessionManager {
     }
   }
 
+  @Synchronized
   private fun transactVendorCommand(
     fd: Int,
     cmd: Int,
