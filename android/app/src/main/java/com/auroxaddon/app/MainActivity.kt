@@ -144,6 +144,7 @@ class MainActivity : AppCompatActivity() {
 
   private val serviceConnection = object : ServiceConnection {
     override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+      bindingInFlight = false
       bridgeService = IUsbBridgeService.Stub.asInterface(binder)
       lastActionText = "Shizuku UsbBridgeService connected"
       appendLog(lastActionText)
@@ -153,6 +154,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onServiceDisconnected(name: ComponentName?) {
+      bindingInFlight = false
       bridgeService = null
       weArmed = false
       twoStepConfirmed = false
@@ -407,7 +409,6 @@ class MainActivity : AppCompatActivity() {
 
     appendLog("Pico Aurox Cart CFW v${BuildConfig.VERSION_NAME} initialized (/WE locked)")
     refreshSaveHistorySummary()
-    checkAndRequestShizuku()
     updateBadgesAndTelemetry()
   }
 
@@ -1075,10 +1076,14 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private var bindingInFlight = false
+
   private fun tryBindUserService() {
+    if (bindingInFlight || bridgeService != null) return
+    bindingInFlight = true
     runCatching {
       Shizuku.bindUserService(userServiceArgs, serviceConnection)
-    }
+    }.onFailure { bindingInFlight = false }
   }
 
   private fun checkAndRequestShizuku() {
