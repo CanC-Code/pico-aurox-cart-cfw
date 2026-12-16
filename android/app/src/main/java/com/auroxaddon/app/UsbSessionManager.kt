@@ -286,14 +286,29 @@ object UsbSessionManager {
       }
 
       val rxBuf = ByteArray(rxCapacity)
-      val read = NativeUsbBridge.bulkTransfer(
-        fd = fd,
-        endpoint = NativeUsbBridge.EP_VENDOR_IN,
-        buffer = rxBuf,
-        length = rxBuf.size,
-        timeoutMs = 1000
-      )
-      return if (read > 0) rxBuf.copyOf(read) else null
+      var attempts = 0
+      while (attempts < 4) {
+        attempts++
+        val read = NativeUsbBridge.bulkTransfer(
+          fd = fd,
+          endpoint = NativeUsbBridge.EP_VENDOR_IN,
+          buffer = rxBuf,
+          length = rxBuf.size,
+          timeoutMs = 500
+        )
+        if (read < 8) continue
+        val magic = (rxBuf[0].toInt() and 0xFF) or
+                    ((rxBuf[1].toInt() and 0xFF) shl 8) or
+                    ((rxBuf[2].toInt() and 0xFF) shl 16) or
+                    ((rxBuf[3].toInt() and 0xFF) shl 24)
+        val rspCmd = rxBuf[5].toInt() and 0xFF
+        val rspSeq = (rxBuf[6].toInt() and 0xFF) or ((rxBuf[7].toInt() and 0xFF) shl 8)
+        if (magic == 0x4E363450 && rspCmd == cmd && rspSeq == seq) {
+          return rxBuf.copyOf(read)
+        }
+        // stale/mismatched response — drain and retry
+      }
+      return null
     } finally {
       NativeUsbBridge.releaseInterface(fd, VENDOR_INTERFACE_NUM)
     }
