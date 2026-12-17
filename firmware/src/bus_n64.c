@@ -235,6 +235,16 @@ static void joybus_convert_to_pio(const uint8_t *cmd, size_t len,
   *out_len = words;
 }
 
+static void joybus_ensure_clk_2mhz(void) {
+  if (s_joybus_clk_started) {
+    return;
+  }
+  gpio_init(N64_EEPROM_CLK_PIN);
+  gpio_set_dir(N64_EEPROM_CLK_PIN, GPIO_OUT);
+  gpio_put(N64_EEPROM_CLK_PIN, true);
+  s_joybus_clk_started = true;
+}
+
 static void joybus_encode_pio(const uint8_t *cmd, size_t len, uint32_t *out, size_t *out_len) {
   size_t words = (len / 2u) + 1u;
   for (size_t i = 0u; i < words; ++i) {
