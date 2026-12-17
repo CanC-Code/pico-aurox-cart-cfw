@@ -837,6 +837,375 @@ class MainActivity : AppCompatActivity() {
     return "$labelTitle [$labelCode]"
   }
 
+  private fun swapBytes16(bytes: ByteArray): ByteArray {
+    val out = bytes.copyOf()
+    var i = 0
+    while (i + 1 < out.size) {
+      val tmp = out[i]
+      out[i] = out[i + 1]
+      out[i + 1] = tmp
+      i += 2
+    }
+    return out
+  }
+
+  private fun swapWords32(bytes: ByteArray): ByteArray {
+    val out = bytes.copyOf()
+    var i = 0
+    while (i + 3 < out.size) {
+      val b0 = out[i]
+      val b1 = out[i + 1]
+      val b2 = out[i + 2]
+      val b3 = out[i + 3]
+      out[i] = b3
+      out[i + 1] = b2
+      out[i + 2] = b1
+      out[i + 3] = b0
+      i += 4
+    }
+    return out
+  }
+
+  private fun detectRomFormatLabel(bytes: ByteArray): String {
+    if (bytes.size < 4) return "RAW"
+    val magic = ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.BIG_ENDIAN).int
+    return when (magic) {
+      0x80371240.toInt() -> "Z64 (Big-Endian)"
+      0x37804012 -> "V64 (Byte-Swapped)"
+      0x40123780 -> "N64 (Word-Swapped)"
+      else -> "UNKNOWN"
+    }
+  }
+
+  private fun convertRomBytesToFormat(bytes: ByteArray, targetExt: String): Pair<ByteArray?, String> {
+    if (bytes.isEmpty() || (bytes.size % 2) != 0) {
+      return Pair(null, "ROM conversion requires non-empty even-byte data (got ${bytes.size}B)")
+    }
+    val beBytes = when (detectRomFormatLabel(bytes)) {
+      "Z64 (Big-Endian)" -> bytes.copyOf()
+      "V64 (Byte-Swapped)" -> swapBytes16(bytes)
+      "N64 (Word-Swapped)" -> swapWords32(bytes)
+      else -> bytes.copyOf()
+    }
+    return when (targetExt.lowercase()) {
+      "z64" -> Pair(beBytes, "Converted to .z64 (Big-Endian)")
+      "v64" -> Pair(swapBytes16(beBytes), "Converted to .v64 (Byte-Swapped)")
+      "n64" -> {
+        if ((beBytes.size % 4) != 0) {
+          Pair(null, ".n64 word-swap requires 4-byte aligned length (got ${beBytes.size}B)")
+        } else {
+          Pair(swapWords32(beBytes), "Converted to .n64 (Word-Swapped)")
+        }
+      }
+      else -> Pair(null, "Unsupported target ROM extension: .$targetExt")
+    }
+  }
+
+  private fun convertSaveBytesToSize(bytes: ByteArray, targetBytes: Int): Pair<ByteArray?, String> {
+    val validTargets = setOf(512, 2048, 32768, 131072)
+    if (bytes.isEmpty()) {
+      return Pair(null, "Save conversion requires non-empty save bytes")
+    }
+    if (targetBytes !in validTargets) {
+      return Pair(null, "Unsupported target save size: ${targetBytes}B")
+    }
+    if (bytes.size == targetBytes) {
+      return Pair(bytes.copyOf(), "Already ${targetBytes}B (no resize needed)")
+    }
+    val out = ByteArray(targetBytes) { 0xFF.toByte() }
+    val copyLen = minOf(bytes.size, targetBytes)
+    System.arraycopy(bytes, 0, out, 0, copyLen)
+    val mode = if (bytes.size < targetBytes) {
+      "Padded ${bytes.size}B -> ${targetBytes}B (0xFF fill)"
+    } else {
+      "Trimmed ${bytes.size}B -> ${targetBytes}B (high bytes dropped)"
+    }
+    return Pair(out, mode)
+  }
+
+  private fun writeConvertedArtifactWithSha256(baseName: String, ext: String, data: ByteArray): File? {
+    val outDir = File(filesDir, "converted_backups")
+    if (!outDir.exists() && !outDir.mkdirs()) return null
+    val safeBase = baseName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+    val outFile = File(outDir, "${safeBase}_converted.$ext")
+    outFile.writeBytes(data)
+    val digest = WriteGuardManager.sha256Hex(data)
+    File(outFile.absolutePath + ".sha256").writeText("$digest  ${outFile.name}\n")
+    return outFile
+  }
+
+  private fun collectBackupFiles(): List<File> {
+    val roots = listOf(
+      File(filesDir, "backups"),
+      File(filesDir, "verified_backups"),
+      File(filesDir, "converted_backups"),
+      File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "PicoAuroxCartCFW"),
+    )
+    val found = mutableListOf<File>()
+    for (root in roots) {
+      if (root.exists() && root.isDirectory) {
+        root.walkTopDown().maxDepth(2).forEach { f ->
+          if (f.isFile && !f.name.endsWith(".sha256", ignoreCase = true)) {
+            val lower = f.name.lowercase()
+            if (lower.endsWith(".z64") || lower.endsWith(".v64") || lower.endsWith(".n64") ||
+              lower.endsWith(".bin") || lower.endsWith(".eep") || lower.endsWith(".sra") ||
+              lower.endsWith(".fla") || lower.endsWith(".sav")
+            ) {
+              found.add(f)
+            }
+          }
+        }
+      }
+    }
+    return found.distinctBy { it.absolutePath }.sortedByDescending { it.lastModified() }
+  }
+
+  private fun verifyPreFlashHardwareFormat(forRom: Boolean, bytes: ByteArray): Pair<Boolean, String> {
+    if (bytes.isEmpty()) {
+      return Pair(false, "Selected image is empty")
+    }
+    if (!cartIdentified || headerCrc32 == 0) {
+      return Pair(false, "Identify a seated cartridge first before flashing hardware")
+    }
+    return if (forRom) {
+      if (!isWritableCart) {
+        return Pair(false, "Target cartridge is not writable flash (MaskROM / locked); flashing blocked")
+      }
+      if ((bytes.size % 2) != 0) {
+        return Pair(false, "ROM byte size (${bytes.size}B) is odd; 16-bit bus requires even length")
+      }
+      val (normalized, mode) = normalizeToBigEndianZ64(bytes)
+      if (normalized.size < 4) {
+        return Pair(false, "ROM too small for N64 header check")
+      }
+      Pair(true, "ROM hardware format OK ($mode, ${normalized.size}B, writable cart)")
+    } else {
+      val expectedBytes = detectedSaveSpec.bytes.toInt()
+      if (expectedBytes <= 0) {
+        return Pair(false, "No save region/size detected on connected cartridge")
+      }
+      if (bytes.size != expectedBytes) {
+        return Pair(
+          false,
+          "Save size ${bytes.size}B does not match detected cart save (${detectedSaveSpec.label}, ${expectedBytes}B)"
+        )
+      }
+      Pair(true, "Save hardware format OK (${detectedSaveSpec.label}, ${bytes.size}B)")
+    }
+  }
+
+  private fun populateBackupsAndConversionsTab(
+    container: android.widget.LinearLayout,
+    onSwitchToBackupWrite: () -> Unit,
+  ) {
+    container.removeAllViews()
+    val pad = (14 * resources.displayMetrics.density).toInt()
+    container.setPadding(pad, pad, pad, pad * 2)
+
+    val titleTv = TextView(this).apply {
+      text = "BACKUPS & FORMAT CONVERTER"
+      textSize = 14f
+      setTypeface(typeface, android.graphics.Typeface.BOLD)
+      setTextColor(getColor(android.R.color.holo_blue_light))
+    }
+    container.addView(titleTv)
+
+    val statusTv = TextView(this).apply {
+      val romFmt = selectedRomBytesData?.let { "${detectRomFormatLabel(it)} (${it.size}B)" } ?: "None loaded"
+      val saveFmt = selectedSaveBytesData?.let { "${it.size}B (Target: ${detectedSaveSpec.label} / ${detectedSaveSpec.bytes}B)" } ?: "None loaded"
+      text = "Active ROM: $romFmt\nActive Save: $saveFmt"
+      textSize = 12f
+      setTextColor(getColor(android.R.color.white))
+      setPadding(0, 8, 0, 12)
+    }
+    container.addView(statusTv)
+
+    // ROM Format Conversion Controls (.z64 / .v64 / .n64)
+    val romHeaderTv = TextView(this).apply {
+      text = "ROM Byte-Order Conversion (.z64 BE / .v64 SW / .n64 LE)"
+      textSize = 12f
+      setTypeface(typeface, android.graphics.Typeface.BOLD)
+      setTextColor(getColor(android.R.color.holo_orange_light))
+      setPadding(0, 8, 0, 6)
+    }
+    container.addView(romHeaderTv)
+
+    val romBtnRow = android.widget.LinearLayout(this).apply {
+      orientation = android.widget.LinearLayout.HORIZONTAL
+    }
+    for (ext in listOf("z64", "v64", "n64")) {
+      val btn = MaterialButton(this).apply {
+        text = "To .$ext"
+        textSize = 11f
+        layoutParams = android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+          marginEnd = 6
+        }
+        setOnClickListener {
+          val cur = selectedRomBytesData
+          if (cur == null) {
+            lastActionText = "Select or load a ROM backup first to convert to .$ext"
+            appendLog(lastActionText)
+            updateBadgesAndTelemetry()
+            return@setOnClickListener
+          }
+          val (converted, msg) = convertRomBytesToFormat(cur, ext)
+          if (converted == null) {
+            lastActionText = "ROM conversion failed: $msg"
+            appendLog(lastActionText)
+            updateBadgesAndTelemetry()
+            return@setOnClickListener
+          }
+          val outFile = writeConvertedArtifactWithSha256(selectedRomLabel, ext, converted)
+          selectedRomBytesData = converted
+          selectedRomLabel = outFile?.name ?: "${selectedRomLabel.substringBeforeLast('.')}.$ext"
+          txtSelectedRom.text = "ROM Image : $selectedRomLabel (${converted.size}B, ${detectRomFormatLabel(converted)})"
+          lastActionText = "$msg -> ${outFile?.name ?: selectedRomLabel} (.sha256 written)"
+          appendLog(lastActionText)
+          updateBadgesAndTelemetry()
+          populateBackupsAndConversionsTab(container, onSwitchToBackupWrite)
+        }
+      }
+      romBtnRow.addView(btn)
+    }
+    container.addView(romBtnRow)
+
+    // Save Size Conversion Controls (512B / 2048B / 32768B / 131072B)
+    val saveHeaderTv = TextView(this).apply {
+      text = "Save Size / Layout Conversion (Warns Before Resize/Flash)"
+      textSize = 12f
+      setTypeface(typeface, android.graphics.Typeface.BOLD)
+      setTextColor(getColor(android.R.color.holo_orange_light))
+      setPadding(0, 14, 0, 6)
+    }
+    container.addView(saveHeaderTv)
+
+    val saveSpecs = listOf(
+      Triple(512, "EEP 4K", "eep"),
+      Triple(2048, "EEP 16K", "eep"),
+      Triple(32768, "SRAM 32K", "sra"),
+      Triple(131072, "FLASH 128K", "fla"),
+    )
+    val saveRow1 = android.widget.LinearLayout(this).apply {
+      orientation = android.widget.LinearLayout.HORIZONTAL
+    }
+    val saveRow2 = android.widget.LinearLayout(this).apply {
+      orientation = android.widget.LinearLayout.HORIZONTAL
+    }
+    saveSpecs.forEachIndexed { idx, (sz, label, ext) ->
+      val btn = MaterialButton(this).apply {
+        text = "$label (${sz}B)"
+        textSize = 11f
+        layoutParams = android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+          marginEnd = 6
+        }
+        setOnClickListener {
+          val cur = selectedSaveBytesData
+          if (cur == null) {
+            lastActionText = "Select or load a save backup first to convert to $label"
+            appendLog(lastActionText)
+            updateBadgesAndTelemetry()
+            return@setOnClickListener
+          }
+          val (converted, msg) = convertSaveBytesToSize(cur, sz)
+          if (converted == null) {
+            lastActionText = "Save conversion failed: $msg"
+            appendLog(lastActionText)
+            updateBadgesAndTelemetry()
+            return@setOnClickListener
+          }
+          val outFile = writeConvertedArtifactWithSha256(selectedSaveLabel, ext, converted)
+          selectedSaveBytesData = converted
+          selectedSaveLabel = outFile?.name ?: "${selectedSaveLabel.substringBeforeLast('.')}.$ext"
+          txtSelectedSave.text = "Save File : $selectedSaveLabel (${converted.size}B)"
+          lastActionText = "$msg -> ${outFile?.name ?: selectedSaveLabel} (.sha256 written)"
+          appendLog(lastActionText)
+          updateBadgesAndTelemetry()
+          populateBackupsAndConversionsTab(container, onSwitchToBackupWrite)
+        }
+      }
+      if (idx < 2) saveRow1.addView(btn) else saveRow2.addView(btn)
+    }
+    container.addView(saveRow1)
+    container.addView(saveRow2)
+
+    val refreshBtn = MaterialButton(this).apply {
+      text = "Refresh Backup List & Verify SHA-256 Sidecars"
+      textSize = 12f
+      setOnClickListener {
+        populateBackupsAndConversionsTab(container, onSwitchToBackupWrite)
+        appendLog("Refreshed backup inventory")
+      }
+    }
+    container.addView(refreshBtn)
+
+    val backups = collectBackupFiles()
+    if (backups.isEmpty()) {
+      val emptyTv = TextView(this).apply {
+        text = "No ROM or save backups found yet in app backup dirs or Downloads/PicoAuroxCartCFW."
+        textSize = 12f
+        setTextColor(getColor(android.R.color.darker_gray))
+        setPadding(0, 10, 0, 0)
+      }
+      container.addView(emptyTv)
+      return
+    }
+
+    for (file in backups.take(30)) {
+      val shaSidecar = File(file.absolutePath + ".sha256")
+      val actualHash = runCatching { WriteGuardManager.sha256Hex(file.readBytes()) }.getOrNull()
+      val shaStatus = if (shaSidecar.exists() && actualHash != null) {
+        val expected = shaSidecar.readText().trim().split(Regex("\\s+")).firstOrNull()?.lowercase()
+        if (expected == actualHash.lowercase()) "SHA-256 OK (${actualHash.take(8)})" else "SHA-256 MISMATCH"
+      } else {
+        "No .sha256 (${actualHash?.take(8) ?: "?"})"
+      }
+
+      val isSave = file.name.lowercase().let {
+        it.endsWith(".eep") || it.endsWith(".sra") || it.endsWith(".fla") || it.endsWith(".sav")
+      }
+      val rowBox = android.widget.LinearLayout(this).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
+        setPadding(0, 12, 0, 12)
+      }
+      val infoTv = TextView(this).apply {
+        text = "${file.name} (${file.length()}B) · $shaStatus"
+        textSize = 12f
+        setTextColor(getColor(android.R.color.white))
+      }
+      val actionBtn = MaterialButton(this).apply {
+        text = if (isSave) "Load into Save Slot & Verify" else "Load into ROM Slot & Verify"
+        textSize = 11f
+        setOnClickListener {
+          val bytes = runCatching { file.readBytes() }.getOrNull()
+          if (bytes == null || bytes.isEmpty()) {
+            lastActionText = "Failed to read backup ${file.name}"
+            appendLog(lastActionText)
+            return@setOnClickListener
+          }
+          if (isSave) {
+            selectedSaveLabel = file.name
+            selectedSaveBytesData = bytes
+            txtSelectedSave.text = "Save File : ${file.name} (${bytes.size}B)"
+            val (ok, reason) = verifyPreFlashHardwareFormat(forRom = false, bytes = bytes)
+            lastActionText = if (ok) "Loaded save ${file.name}; $reason" else "Loaded save ${file.name} (Warning: $reason)"
+          } else {
+            selectedRomLabel = file.name
+            selectedRomBytesData = bytes
+            txtSelectedRom.text = "ROM Image : ${file.name} (${bytes.size}B, ${detectRomFormatLabel(bytes)})"
+            val (ok, reason) = verifyPreFlashHardwareFormat(forRom = true, bytes = bytes)
+            lastActionText = if (ok) "Loaded ROM ${file.name}; $reason" else "Loaded ROM ${file.name} (Warning: $reason)"
+          }
+          appendLog(lastActionText)
+          updateBadgesAndTelemetry()
+          onSwitchToBackupWrite()
+        }
+      }
+      rowBox.addView(infoTv)
+      rowBox.addView(actionBtn)
+      container.addView(rowBox)
+    }
+  }
+
   private fun normalizeToBigEndianZ64(bytes: ByteArray): Pair<ByteArray, String> {
     if (bytes.size < 4) return Pair(bytes, "RAW")
     val magic = ByteBuffer.wrap(bytes, 0, 4).order(ByteOrder.BIG_ENDIAN).int
@@ -884,6 +1253,13 @@ class MainActivity : AppCompatActivity() {
     val validSaveSizes = setOf(512, 2048, 32768, 131072)
     if (img.size !in validSaveSizes) {
       lastActionText = "Save flash blocked: unexpected size ${img.size}B (expected 512/2048/32768/131072B)"
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+      return
+    }
+    val (saveFmtOk, saveFmtReason) = verifyPreFlashHardwareFormat(forRom = false, bytes = img)
+    if (!saveFmtOk) {
+      lastActionText = "Save flash blocked: $saveFmtReason"
       appendLog(lastActionText)
       updateBadgesAndTelemetry()
       return
@@ -951,6 +1327,13 @@ class MainActivity : AppCompatActivity() {
     val img = selectedRomBytesData
     if (img == null || img.isEmpty()) {
       lastActionText = "Flash blocked: select a .z64/.bin ROM image first"
+      appendLog(lastActionText)
+      updateBadgesAndTelemetry()
+      return
+    }
+    val (romFmtOk, romFmtReason) = verifyPreFlashHardwareFormat(forRom = true, bytes = img)
+    if (!romFmtOk) {
+      lastActionText = "Flash blocked: $romFmtReason"
       appendLog(lastActionText)
       updateBadgesAndTelemetry()
       return
@@ -1749,13 +2132,33 @@ class MainActivity : AppCompatActivity() {
   private fun setupMainTabs() {
     val viewPager = findViewById<ViewPager2>(R.id.viewPagerMain)
     val tabLayout = findViewById<TabLayout>(R.id.tabLayoutMain)
+    val stagingPool = findViewById<android.widget.FrameLayout>(R.id.tabPageStagingPool)
+    val backupsScroll = androidx.core.widget.NestedScrollView(this).apply {
+      id = View.generateViewId()
+      layoutParams = ViewGroup.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+      )
+      isFillViewport = true
+    }
+    val backupsContent = android.widget.LinearLayout(this).apply {
+      layoutParams = ViewGroup.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+      )
+      orientation = android.widget.LinearLayout.VERTICAL
+    }
+    backupsScroll.addView(backupsContent)
+    (stagingPool.parent as? ViewGroup)?.removeView(stagingPool)
+
     val pages = listOf<View>(
       findViewById(R.id.tabPageInspector),
       findViewById(R.id.tabPageBackupWrite),
+      backupsScroll,
       findViewById(R.id.tabPageFirmware),
       findViewById(R.id.tabPageLog),
     )
-    val titles = listOf("Inspector", "Backup & Write", "Firmware", "Log")
+    val titles = listOf("Inspector", "Backup & Write", "Backups & Tools", "Firmware", "Log")
     viewPager.offscreenPageLimit = pages.size
 
     pages.forEach { page ->
@@ -1775,6 +2178,11 @@ class MainActivity : AppCompatActivity() {
       }
 
       override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        if (position == 2) {
+          populateBackupsAndConversionsTab(backupsContent) {
+            viewPager.currentItem = 1
+          }
+        }
         val container = holder.itemView as android.widget.FrameLayout
         val page = pages[position]
         if (page.parent === container) return
