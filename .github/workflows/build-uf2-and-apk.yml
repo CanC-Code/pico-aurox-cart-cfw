@@ -326,7 +326,7 @@ jobs:
             chmod 600 "$RUNNER_TEMP/aurox-release.jks"
           fi
 
-      - name: Build Android APK
+      - name: Build Signed Release Android APK
         shell: bash
         env:
           AUROX_KEYSTORE_PATH: ${{ runner.temp }}/aurox-release.jks
@@ -337,20 +337,19 @@ jobs:
           set -euo pipefail
           LOG_FILE="$GITHUB_WORKSPACE/build.log"
           : > "$LOG_FILE"
+          test -f "$GITHUB_WORKSPACE/android/app/src/main/assets/custom_dumper.uf2"
+          test -f "$GITHUB_WORKSPACE/android/app/src/main/assets/factory_aurox.uf2"
+          test -s "$AUROX_KEYSTORE_PATH" || { echo "Missing decoded release keystore at $AUROX_KEYSTORE_PATH" | tee -a "$LOG_FILE"; exit 1; }
           if [ -f "$GITHUB_WORKSPACE/android/gradlew" ]; then
             chmod +x "$GITHUB_WORKSPACE/android/gradlew"
-            TASKS="assembleDebug"
-            if [ -f "$AUROX_KEYSTORE_PATH" ]; then
-              TASKS="assembleDebug assembleRelease"
-            fi
-            (cd "$GITHUB_WORKSPACE/android" && ./gradlew $TASKS --no-build-cache --rerun-tasks --stacktrace) 2>&1 | tee -a "$LOG_FILE"
-            find "$GITHUB_WORKSPACE/android/app/build/outputs/apk" -name "*.apk" -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
+            (cd "$GITHUB_WORKSPACE/android" && ./gradlew assembleRelease --no-build-cache --rerun-tasks --stacktrace) 2>&1 | tee -a "$LOG_FILE"
+            find "$GITHUB_WORKSPACE/android/app/build/outputs/apk/release" -name "*.apk" -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
+            ls -lh "$GITHUB_WORKSPACE/artifacts/"*release*.apk
             APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1 || true)
-            if [ -n "$APKSIGNER" ]; then
-              for apk in "$GITHUB_WORKSPACE/artifacts"/*.apk; do
-                [ -e "$apk" ] && "$APKSIGNER" verify --verbose "$apk" 2>&1 | tee -a "$LOG_FILE"
-              done
-            fi
+            test -n "$APKSIGNER"
+            for apk in "$GITHUB_WORKSPACE/artifacts"/*release*.apk; do
+              [ -e "$apk" ] && "$APKSIGNER" verify --verbose "$apk" 2>&1 | tee -a "$LOG_FILE"
+            done
           else
             echo "android/gradlew not added yet; skipping Gradle APK build step." | tee -a "$LOG_FILE"
           fi

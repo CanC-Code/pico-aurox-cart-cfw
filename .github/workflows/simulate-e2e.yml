@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           cd "${{ github.workspace }}/prev-build"
           unzip -o artifacts.zip
-          ls -lh custom_dumper.uf2 factory_aurox.uf2 app-debug.apk
+          ls -lh custom_dumper.uf2 factory_aurox.uf2 app-release.apk
           python3 - <<'PY'
           import struct
           import zipfile
@@ -75,7 +75,7 @@ jobs:
           custom_uf2 = Path("custom_dumper.uf2").read_bytes()
           factory_uf2 = Path("factory_aurox.uf2").read_bytes()
 
-          with zipfile.ZipFile("app-debug.apk") as zf:
+          with zipfile.ZipFile("app-release.apk") as zf:
               names = set(zf.namelist())
               assert "assets/custom_dumper.uf2" in names, "Missing assets/custom_dumper.uf2 in APK"
               assert "assets/factory_aurox.uf2" in names, "Missing assets/factory_aurox.uf2 in APK"
