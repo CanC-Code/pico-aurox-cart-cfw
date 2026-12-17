@@ -1,24 +1,30 @@
 .program joybus
-.side_set 1 opt pindirs
+
+; Clock divider = 5 at 125 MHz -> 25 MHz (1 cycle = 40 ns, 25 cycles = 1 us)
+; Open-drain on GPIO 24: pin output value is kept LOW; pindirs=1 drives LOW, pindirs=0 releases HIGH (pull-up).
 
 public outmode:
-    set pins, 0          side 0    ; Pre-load output latch LOW; release line (input/pull-up)
+    set pins, 0              ; Output latch LOW
+    set pindirs, 0           ; Idle HIGH (input / pull-up)
 out_loop:
-    out x, 1             side 0    ; Pull next bit from OSR (autopull or explicit)
-    jmp !x out_zero      side 1 [24] ; Drive LOW for 1 us (25 cycles at 25 MHz)
+    out x, 1                 ; Pull next bit from OSR
+    set pindirs, 1 [23]      ; Drive LOW for 1 us (24 + 1 jmp = 25 cycles)
+    jmp !x out_zero
 out_one:
-    nop                  side 0 [24] ; Release HIGH for 1 us
-    nop                  side 0 [24] ; +1 us = 2 us
-    jmp out_loop         side 0 [23] ; +1 us = 3 us HIGH
+    set pindirs, 0 [24]      ; Release HIGH for 1 us (25 cycles)
+    nop [24]                 ; +1 us = 2 us
+    jmp out_loop [24]        ; +1 us = 3 us HIGH
 out_zero:
-    nop                  side 1 [24] ; Keep LOW for +1 us (2 us total)
-    nop                  side 1 [24] ; Keep LOW for +1 us (3 us total)
-    jmp out_loop         side 0 [23] ; Release HIGH for 1 us
+    nop [24]                 ; Keep LOW for +1 us (2 us total)
+    nop [24]                 ; Keep LOW for +1 us (3 us total)
+    set pindirs, 0 [23]      ; Release HIGH for 1 us (24 + 1 jmp = 25 cycles)
+    jmp out_loop
 
 public inmode:
+    set pindirs, 0           ; Ensure line is input / pull-up
 in_loop:
-    wait 1 pin, 0        side 0    ; Ensure line is idle HIGH
-    wait 0 pin, 0        side 0    ; Wait for falling edge
-    nop                  side 0 [31] ; Wait ~1.28 us
-    in pins, 1           side 0 [5]  ; Sample at ~1.52 us ('1' is HIGH, '0' is LOW)
-    jmp in_loop          side 0
+    wait 1 pin, 0            ; Wait for idle HIGH
+    wait 0 pin, 0            ; Wait for falling edge
+    nop [31]                 ; Wait ~1.28 us
+    in pins, 1 [5]           ; Sample at ~1.52 us ('1' is HIGH, '0' is LOW)
+    jmp in_loop
