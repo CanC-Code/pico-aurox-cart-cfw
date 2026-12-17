@@ -5,6 +5,7 @@
 #include "hardware/gpio.h"
 #include "hardware/clocks.h"
 #include "hardware/pwm.h"
+#include "hardware/sync.h"
 
 enum {
   N64_RD_GPIO          = 19u,
@@ -298,17 +299,20 @@ static uint8_t eeprom_probe_type(void) {
 }
 
 static bool eeprom_read_block8(uint8_t block_idx, uint8_t out_block[8]) {
-  for (int attempt = 0; attempt < 4; ++attempt) {
+  for (int attempt = 0; attempt < 6; ++attempt) {
     joybus_init_idle();
-    busy_wait_us_32(100u);
+    busy_wait_us_32(150u);
+    uint32_t irq_state = save_and_disable_interrupts();
     joybus_send_byte(0x04u);
     joybus_send_byte(block_idx);
     joybus_send_stop();
-    if (joybus_recv_bytes(out_block, 8u)) {
+    bool ok = joybus_recv_bytes(out_block, 8u);
+    restore_interrupts(irq_state);
+    if (ok) {
       busy_wait_us_32(200u);
       return true;
     }
-    busy_wait_us_32(250u);
+    busy_wait_us_32(300u);
   }
   return false;
 }
