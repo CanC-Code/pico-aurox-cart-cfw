@@ -211,54 +211,76 @@ static void joybus_ensure_clk_2mhz(void);
 static void joybus_send_byte(uint8_t byte);
 static void joybus_send_stop(void);
 
-static bool joybus_pio_tx_and_rx(const uint8_t *tx, size_t tx_len, uint8_t *rx, size_t rx_len) {
-  joybus_ensure_clk_2mhz();
+static void joybus_convert_to_pio(const uint8_t *cmd, size_t len,
+                                  uint32_t *out_words, size_t *out_len) {
+  if (len == 0u) {
+    *out_len = 0u;
+    return;
+  }
+  size_t words = (len / 2u) + 1u;
+  for (size_t i = 0u; i < words; ++i) {
+    out_words[i] = 0u;
+  }
+  for (size_t i = 0u; i < len; ++i) {
+    for (int j = 0; j < 8; ++j) {
+      size_t bit_pos = 2u * (8u * (i % 2u) + (size_t)j);
+      out_words[i / 2u] |= (uint32_t)(1u << (bit_pos + 1u));
+      if ((cmd[i] & (0x80u >> j)) != 0u) {
+        out_words[i / 2u] |= (uint32_t)(1u << bit_pos);
+      }
+    }
+  }
+  /* End/stop bit + Y=0 terminator to force hardware jmp !Y inmode */
+  out_words[len / 2u] |= (uint32_t)(3u << (2u * (8u * (len % 2u))));
+  *out_len = words;
+}
+
+static bool joybus_pio_tx_and_rx(const uint8_t *tx, size_t tx_len,
+                                 uint8_t *rx, size_t rx_len) {
+  uint32_t pio_words[8] = {0};
+  size_t pio_len = 0u;
+  joybus_convert_to_pio(tx, tx_len, pio_words, &pio_len);
+
+  joybus_pio_init_once();
+
+  uint32_t irq_state = save_and_disable_interrupts();
+  pio_sm_set_enabled(pio0, 0u, false);
+  pio_sm_clear_fifos(pio0, 0u);
+  pio_sm_restart(pio0, 0u);
+
+  pio_sm_config c = joybus_program_get_default_config(s_jb_pio_offset);
+  sm_config_set_in_pins(&c, N64_EEPROM_DAT_PIN);
+  sm_config_set_out_pins(&c, N64_EEPROM_DAT_PIN, 1u);
+  sm_config_set_set_pins(&c, N64_EEPROM_DAT_PIN, 1u);
+  sm_config_set_clkdiv(&c, 5.0f);
+  sm_config_set_out_shift(&c, true, false, 32u);
+  sm_config_set_in_shift(&c, false, true, 8u);
+
+  pio_sm_init(pio0, 0u, s_jb_pio_offset + joybus_offset_outmode, &c);
+  pio_sm_set_enabled(pio0, 0u, true);
+
+  for (size_t i = 0u; i < pio_len; ++i) {
+    pio_sm_put_blocking(pio0, 0u, pio_words[i]);
+  }
+
+  bool ok = true;
+  for (size_t i = 0u; i < rx_len; ++i) {
+    uint32_t timeout = 2500u;
+    while (pio_sm_is_rx_fifo_empty(pio0, 0u) && timeout > 0u) {
+      busy_wait_us_32(1u);
+      timeout--;
+    }
+    if (timeout == 0u) {
+      ok = false;
+      break;
+    }
+    rx[i] = (uint8_t)(pio_sm_get(pio0, 0u) & 0xFFu);
+  }
+
+  pio_sm_set_enabled(pio0, 0u, false);
   gpio_init(N64_EEPROM_DAT_PIN);
   gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
   gpio_pull_up(N64_EEPROM_DAT_PIN);
-
-  bool ok = true;
-  uint32_t irq_state = save_and_disable_interrupts();
-  if (rx_len > 0u) {
-    /* Pre-configure pio0 SM0 for inmode BEFORE sending so RX turnaround is immediate */
-    joybus_pio_init_once();
-    pio_sm_set_enabled(pio0, 0u, false);
-    pio_sm_clear_fifos(pio0, 0u);
-    pio_sm_restart(pio0, 0u);
-    pio_sm_config c = joybus_program_get_default_config(s_jb_pio_offset);
-    sm_config_set_set_pins(&c, N64_EEPROM_DAT_PIN, 1u);
-    sm_config_set_in_pins(&c, N64_EEPROM_DAT_PIN);
-    sm_config_set_in_shift(&c, false, true, 8u);
-    sm_config_set_clkdiv(&c, 5.0f);
-    pio_sm_init(pio0, 0u, s_jb_pio_offset + joybus_offset_inmode, &c);
-  }
-
-  /* Send command bytes + stop bit using the exact open-drain timing proven to wake NKTE (0x51) */
-  for (size_t i = 0u; i < tx_len; ++i) {
-    joybus_send_byte(tx[i]);
-  }
-  joybus_send_stop();
-
-  if (rx_len > 0u) {
-    pio_sm_set_enabled(pio0, 0u, true);
-
-    for (size_t i = 0u; i < rx_len; ++i) {
-      uint32_t timeout = 2500u;
-      while (pio_sm_is_rx_fifo_empty(pio0, 0u) && timeout > 0u) {
-        busy_wait_us_32(1u);
-        timeout--;
-      }
-      if (timeout == 0u) {
-        ok = false;
-        break;
-      }
-      rx[i] = (uint8_t)(pio_sm_get(pio0, 0u) & 0xFFu);
-    }
-    pio_sm_set_enabled(pio0, 0u, false);
-    gpio_init(N64_EEPROM_DAT_PIN);
-    gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
-    gpio_pull_up(N64_EEPROM_DAT_PIN);
-  }
   restore_interrupts(irq_state);
   return ok;
 }
