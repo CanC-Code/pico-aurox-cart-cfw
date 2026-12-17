@@ -606,9 +606,15 @@ uint8_t bus_n64_verify_original(n64p_verify_rsp_t *out_rsp) {
   } else if (flashram_probe_present(remap)) {
     s_bus_cache.save_type_hint = N64P_SAVE_FLASHRAM_1M;
   } else {
-    uint16_t sram_w = read_word16_at(0x08000000u, remap);
+    uint16_t sram_w0 = read_word16_at(0x08000000u, remap);
+    uint16_t sram_w1 = read_word16_at(0x08000002u, remap);
+    uint16_t sram_w2 = read_word16_at(0x08000000u, remap);
     issue_read_array_reset(remap);
-    s_bus_cache.save_type_hint = (sram_w != 0xFFFFu) ? N64P_SAVE_SRAM_32K : N64P_SAVE_NONE;
+    bool open_bus = (sram_w0 == 0xFFFFu && sram_w1 == 0xFFFFu) ||
+                    (sram_w0 == 0x0000u && sram_w1 == 0x0000u) ||
+                    (sram_w0 == 0x0000u && sram_w1 == 0x0002u) ||
+                    (sram_w0 != sram_w2);
+    s_bus_cache.save_type_hint = open_bus ? N64P_SAVE_NONE : N64P_SAVE_SRAM_32K;
   }
   /* Auto-detect cartridge ROM capacity (4, 8, 12, 16, 32, 64 MB) via mirror/open-bus scan */
   uint8_t detected_rom_mb = 0u;
