@@ -1,37 +1,31 @@
 .program joybus
 
-; Clock divider = 5 at 125 MHz -> 25 MHz (1 cycle = 40 ns, 25 cycles = 1 us)
-; Open-drain on GPIO 24: pin output value is kept LOW; pindirs=1 drives LOW, pindirs=0 releases HIGH (pull-up).
+public inmode:
+    set pindirs, 0           ; Release line (input / pull-up)
+inagain:
+    wait 0 pin, 0 [31]       ; Wait for falling edge, then delay
+    nop [31]                 ; Sample near mid-bit (~1.5-2 us)
+    in pins, 1               ; Shift 1 bit into ISR
+    wait 1 pin, 0            ; Wait for line to return HIGH
+    jmp inagain
 
 public outmode:
-    set pins, 0              ; Output latch LOW
-    set pindirs, 0           ; Idle HIGH (input / pull-up)
-out_loop:
-    out x, 1                 ; Pull next bit from OSR
-    set pindirs, 1 [23]      ; Drive LOW for 1 us (24 + 1 jmp = 25 cycles)
-    jmp !x out_zero
-out_one:
-    set pindirs, 0 [24]      ; Release HIGH for 1 us (25 cycles)
-    nop [24]                 ; +1 us = 2 us
-    jmp out_loop [24]        ; +1 us = 3 us HIGH
-out_zero:
-    nop [24]                 ; Keep LOW for +1 us (2 us total)
-    nop [24]                 ; Keep LOW for +1 us (3 us total)
-    set pindirs, 0 [23]      ; Release HIGH for 1 us (24 + 1 jmp = 25 cycles)
-    jmp out_loop
-
-public inmode:
-    set pindirs, 0           ; Ensure line is input / pull-up
-in_loop:
-    wait 1 pin, 0            ; Wait for idle HIGH
-    wait 0 pin, 0            ; Wait for falling edge
-    nop [31]                 ; Wait ~1.28 us
-    in pins, 1 [5]           ; Sample at ~1.52 us ('1' is HIGH, '0' is LOW)
-    jmp in_loop
+    set pins, 1
+    set pindirs, 1
+outagain:
+    pull ifempty block
+    out x, 1                 ; X = bit value
+    out y, 1                 ; Y = valid flag (0 = switch to inmode)
+    jmp !y inmode            ; Auto-turnaround to RX on stop terminator
+    set pins, 0 [24]         ; Drive LOW 1 us
+    mov pins, x [24]         ; Drive bit value 1 us
+    mov pins, x [24]         ; Hold bit value 1 us
+    set pins, 1 [19]         ; Drive HIGH 1 us
+    jmp outagain
 
 public clockgen:
     set pindirs, 1           ; Drive GPIO 25 (N64_EEPROM_CLK) as output
-clockgen_loop:
+clockstart:
     set pins, 1 [5]          ; HIGH for 6 cycles
     set pins, 0 [4]          ; LOW for 5 cycles (plus jmp = 6 cycles)
-    jmp clockgen_loop
+    jmp clockstart
