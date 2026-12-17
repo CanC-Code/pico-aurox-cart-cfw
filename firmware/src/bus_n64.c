@@ -239,9 +239,16 @@ static void joybus_ensure_clk_2mhz(void) {
   if (s_joybus_clk_started) {
     return;
   }
-  gpio_init(N64_EEPROM_CLK_PIN);
-  gpio_set_dir(N64_EEPROM_CLK_PIN, GPIO_OUT);
-  gpio_put(N64_EEPROM_CLK_PIN, true);
+  gpio_set_function(N64_EEPROM_CLK_PIN, GPIO_FUNC_PWM);
+  unsigned int slice = pwm_gpio_to_slice_num(N64_EEPROM_CLK_PIN);
+  unsigned int chan = pwm_gpio_to_channel(N64_EEPROM_CLK_PIN);
+  uint32_t hz = clock_get_hz(clk_sys);
+  uint32_t period = (hz >= 2000000u) ? (hz / 2000000u) : 62u;
+  if (period < 4u) period = 4u;
+  pwm_set_clkdiv(slice, 1.0f);
+  pwm_set_wrap(slice, (uint16_t)(period - 1u));
+  pwm_set_chan_level(slice, chan, (uint16_t)(period / 2u));
+  pwm_set_enabled(slice, true);
   s_joybus_clk_started = true;
 }
 
