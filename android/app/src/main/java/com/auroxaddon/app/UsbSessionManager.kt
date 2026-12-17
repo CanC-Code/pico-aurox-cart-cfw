@@ -441,10 +441,10 @@ object UsbSessionManager {
               internalFile.delete()
               val reason = when (status) {
                 1 -> "BAD_REQ"
-                2 -> "NO_CART"
-                3 -> "LOCKED"
-                4 -> "HW_FAIL (save chip / bus no response)"
-                5 -> "BAD_CRC"
+                2 -> "LOCKED"
+                3 -> "CRC_MISM"
+                4 -> "NO_CART"
+                5 -> "HW_FAIL (save chip / bus no response)"
                 else -> "ERR_$status"
               }
               return Result.failure(IllegalStateException("Device status=$status ($reason) at offset 0x${offset.toString(16)}"))
