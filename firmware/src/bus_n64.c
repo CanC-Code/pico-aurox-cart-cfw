@@ -794,22 +794,53 @@ uint8_t bus_n64_read_range(uint8_t region, uint32_t offset,
     return STATUS_ERR_BAD_REQ;
   }
   uint32_t base = region_base + offset;
+  uint32_t alel_pin = remap ? N64_ALEL_PI_GPIO : N64_ALEL_INIT_GPIO;
+  uint32_t aleh_pin = remap ? N64_ALEH_PI_GPIO : N64_ALEH_INIT_GPIO;
+  gpio_init(alel_pin);
+  gpio_set_dir(alel_pin, GPIO_OUT);
+  gpio_init(aleh_pin);
+  gpio_set_dir(aleh_pin, GPIO_OUT);
+  ensure_ad_pins_init();
+
+  uint32_t cur_hi = 0xFFFFFFFFu;
   uint16_t i = 0u;
   if ((base & 1u) != 0u) {
     uint16_t word = read_word16_at(base - 1u, remap);
     dst[0] = (uint8_t)(word & 0xFFu);
     i = 1u;
   }
-  while ((uint16_t)(i + 1u) < len) {
-    uint16_t word = read_word16_at(base + i, remap);
+  while (i < len) {
+    uint32_t addr = base + i;
+    uint32_t hi = addr >> 16;
+    if (hi != cur_hi) {
+      gpio_put(aleh_pin, true);
+      gpio_put(alel_pin, true);
+      set_ad_bus_output((uint16_t)hi);
+      busy_wait_us_32(1u);
+      gpio_put(aleh_pin, false);
+      busy_wait_us_32(1u);
+      cur_hi = hi;
+    } else {
+      gpio_put(alel_pin, true);
+    }
+    set_ad_bus_output((uint16_t)(addr & 0xFFFFu));
+    busy_wait_us_32(1u);
+    gpio_put(alel_pin, false);
+    set_ad_bus_input();
+    busy_wait_us_32(1u);
+
+    gpio_put(N64_RD_GPIO, false);
+    busy_wait_us_32(1u);
+    uint16_t word = (uint16_t)(gpio_get_all() & 0xFFFFu);
+    gpio_put(N64_RD_GPIO, true);
+
     dst[i] = (uint8_t)(word >> 8);
-    dst[i + 1u] = (uint8_t)(word & 0xFFu);
-    i = (uint16_t)(i + 2u);
-  }
-  if (i < len) {
-    uint16_t word = read_word16_at(base + i, remap);
-    dst[i] = (uint8_t)(word >> 8);
-    i = (uint16_t)(i + 1u);
+    if ((uint16_t)(i + 1u) < len) {
+      dst[i + 1u] = (uint8_t)(word & 0xFFu);
+      i = (uint16_t)(i + 2u);
+    } else {
+      i = (uint16_t)(i + 1u);
+    }
   }
   issue_read_array_reset(remap);
   if (out_len != NULL) {
