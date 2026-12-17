@@ -2149,7 +2149,6 @@ class MainActivity : AppCompatActivity() {
       orientation = android.widget.LinearLayout.VERTICAL
     }
     backupsScroll.addView(backupsContent)
-    (stagingPool.parent as? ViewGroup)?.removeView(stagingPool)
 
     val pages = listOf<View>(
       findViewById(R.id.tabPageInspector),
@@ -2158,6 +2157,7 @@ class MainActivity : AppCompatActivity() {
       findViewById(R.id.tabPageFirmware),
       findViewById(R.id.tabPageLog),
     )
+    (stagingPool.parent as? ViewGroup)?.removeView(stagingPool)
     val titles = listOf("Inspector", "Backup & Write", "Backups & Tools", "Firmware", "Log")
     viewPager.offscreenPageLimit = pages.size
 
