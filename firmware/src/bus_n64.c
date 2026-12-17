@@ -173,6 +173,80 @@ static void issue_read_array_reset(bool remap_pi) {
  * ========================================================================= */
 static bool s_joybus_clk_started = false;
 
+#if !defined(PICO_SIM_MOCK)
+#include "hardware/pio.h"
+#include "joybus.pio.h"
+
+static bool s_jb_pio_ready = false;
+static unsigned int s_jb_pio_offset = 0u;
+
+static void joybus_pio_init_once(void) {
+  if (s_jb_pio_ready) {
+    return;
+  }
+  pio_gpio_init(pio0, N64_EEPROM_DAT_PIN);
+  gpio_pull_up(N64_EEPROM_DAT_PIN);
+  s_jb_pio_offset = pio_add_program(pio0, &joybus_program);
+  s_jb_pio_ready = true;
+}
+
+static void joybus_pio_set_mode(bool tx_mode) {
+  joybus_pio_init_once();
+  pio_sm_set_enabled(pio0, 0u, false);
+  pio_sm_clear_fifos(pio0, 0u);
+  pio_sm_restart(pio0, 0u);
+  pio_sm_config c = joybus_program_get_default_config(s_jb_pio_offset);
+  sm_config_set_set_pins(&c, N64_EEPROM_DAT_PIN, 1u);
+  sm_config_set_in_pins(&c, N64_EEPROM_DAT_PIN);
+  sm_config_set_sideset_pins(&c, N64_EEPROM_DAT_PIN);
+  sm_config_set_out_shift(&c, false, true, 8u);
+  sm_config_set_in_shift(&c, false, true, 8u);
+  sm_config_set_clkdiv(&c, 5.0f);
+  unsigned int entry = s_jb_pio_offset + (tx_mode ? joybus_offset_outmode : joybus_offset_inmode);
+  pio_sm_init(pio0, 0u, entry, &c);
+  pio_sm_set_enabled(pio0, 0u, true);
+}
+
+static void joybus_pio_tx_and_rx(const uint8_t *tx, size_t tx_len, uint8_t *rx, size_t rx_len) {
+  joybus_ensure_clk_2mhz();
+  joybus_pio_set_mode(true);
+  for (size_t i = 0u; i < tx_len; ++i) {
+    pio_sm_put_blocking(pio0, 0u, ((uint32_t)tx[i]) << 24);
+  }
+  /* Allow last byte to shift out, then send stop pulse */
+  busy_wait_us_32(36u);
+  pio_sm_set_enabled(pio0, 0u, false);
+  gpio_init(N64_EEPROM_DAT_PIN);
+  joybus_send_stop();
+
+  if (rx_len > 0u) {
+    pio_gpio_init(pio0, N64_EEPROM_DAT_PIN);
+    gpio_pull_up(N64_EEPROM_DAT_PIN);
+    joybus_pio_set_mode(false);
+    for (size_t i = 0u; i < rx_len; ++i) {
+      uint32_t timeout = 2000u;
+      while (pio_sm_is_rx_fifo_empty(pio0, 0u) && timeout > 0u) {
+        busy_wait_us_32(1u);
+        timeout--;
+      }
+      if (timeout == 0u) {
+        pio_sm_set_enabled(pio0, 0u, false);
+        gpio_init(N64_EEPROM_DAT_PIN);
+        gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
+        gpio_pull_up(N64_EEPROM_DAT_PIN);
+        return;
+      }
+      rx[i] = (uint8_t)(pio_sm_get(pio0, 0u) & 0xFFu);
+    }
+    pio_sm_set_enabled(pio0, 0u, false);
+    gpio_init(N64_EEPROM_DAT_PIN);
+    gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
+    gpio_pull_up(N64_EEPROM_DAT_PIN);
+  }
+}
+#endif
+
+
 static void joybus_ensure_clk_2mhz(void) {
   if (s_joybus_clk_started) {
     return;

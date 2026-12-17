@@ -1,0 +1,24 @@
+.program joybus
+.side_set 1 opt pindirs
+
+public outmode:
+    set pins, 0          side 0    ; Pre-load output latch LOW; release line (input/pull-up)
+out_loop:
+    out x, 1             side 0    ; Pull next bit from OSR (autopull or explicit)
+    jmp !x out_zero      side 1 [24] ; Drive LOW for 1 us (25 cycles at 25 MHz)
+out_one:
+    nop                  side 0 [24] ; Release HIGH for 1 us
+    nop                  side 0 [24] ; +1 us = 2 us
+    jmp out_loop         side 0 [23] ; +1 us = 3 us HIGH
+out_zero:
+    nop                  side 1 [24] ; Keep LOW for +1 us (2 us total)
+    nop                  side 1 [24] ; Keep LOW for +1 us (3 us total)
+    jmp out_loop         side 0 [23] ; Release HIGH for 1 us
+
+public inmode:
+in_loop:
+    wait 1 pin, 0        side 0    ; Ensure line is idle HIGH
+    wait 0 pin, 0        side 0    ; Wait for falling edge
+    nop                  side 0 [31] ; Wait ~1.28 us
+    in pins, 1           side 0 [5]  ; Sample at ~1.52 us ('1' is HIGH, '0' is LOW)
+    jmp in_loop          side 0

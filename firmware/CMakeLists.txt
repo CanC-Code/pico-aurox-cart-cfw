@@ -45,9 +45,12 @@ target_link_libraries(pico_aurox_cart_cfw PRIVATE
   pico_stdlib
   hardware_gpio
   hardware_pwm
+  hardware_pio
   pico_bootrom
   tinyusb_device
   tinyusb_board
 )
+
+pico_generate_pio_header(pico_aurox_cart_cfw ${CMAKE_CURRENT_LIST_DIR}/src/joybus.pio)
 
 pico_add_extra_outputs(pico_aurox_cart_cfw)
