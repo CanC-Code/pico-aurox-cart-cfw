@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pico Aurox Cart CFW — Auroxin N64xCart Dumper REV 2.1</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #171b22;
+      --border: #2a313d;
+      --text: #e6edf3;
+      --muted: #9aa6b2;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --warn-bg: #2a2112;
+      --warn-border: #d97706;
+      --safe: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      padding: 24px 16px 56px;
+    }
+    .wrap { max-width: 820px; margin: 0 auto; }
+    header {
+      text-align: center;
+      padding: 28px 0 24px;
+    }
+    .pill {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--safe);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      background: rgba(34, 197, 94, 0.08);
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    h1 { font-size: 32px; line-height: 1.2; margin-bottom: 10px; }
+    .subtitle { color: var(--muted); font-size: 16px; max-width: 640px; margin: 0 auto 24px; }
+    .cta-group { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-bottom: 10px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 15px;
+      padding: 12px 22px;
+      border-radius: 10px;
+      transition: background 0.15s ease;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .release-meta { font-size: 13px; color: var(--muted); min-height: 20px; }
+    .notice {
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      border-radius: 12px;
+      padding: 14px 18px;
+      margin: 22px 0;
+      font-size: 14px;
+    }
+    .notice strong { color: #fbbf24; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+      margin: 22px 0;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .card h2 { font-size: 16px; margin-bottom: 8px; color: #fff; }
+    .card p, .card li { font-size: 14px; color: var(--muted); }
+    .card ul { padding-left: 18px; }
+    .card li { margin-bottom: 6px; }
+    section { margin-top: 28px; }
+    section h2 { font-size: 20px; margin-bottom: 12px; }
+    footer {
+      margin-top: 40px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
+    }
+    footer a { color: #60a5fa; text-decoration: none; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.9em;
+      background: rgba(255,255,255,0.06);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="pill">Custom Firmware + Android Companion App</div>
+      <h1>Pico Aurox Cart CFW</h1>
+      <p class="subtitle">
+        Independent custom RP2040 firmware and Shizuku-powered Android companion app
+        built specifically for <strong>Revision 2.1</strong> hardware of the
+        <strong>Auroxin N64xCart Dumper</strong>.
+      </p>
+      <div class="cta-group">
+        <a id="download-btn" class="btn btn-primary" href="https://github.com/CanC-Code/pico-aurox-cart-cfw/releases/latest">
+          Download Latest APK
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/CanC-Code/pico-aurox-cart-cfw">
+          View Source on GitHub
+        </a>
+      </div>
+      <div id="release-meta" class="release-meta">Fetching latest release info…</div>
+    </header>
+
+    <div class="notice">
+      <strong>Hardware Requirement — REV 2.1 Only:</strong>
+      This custom firmware targets the <strong>N64xCart-Dumper REV 2.1</strong> PCB
+      (which includes the hardware fixes for CIC detection and 4K/16K EEPROM saves).
+      Do <strong>not</strong> use it expecting full CIC/EEPROM support on legacy v1.1 boards.
+      Always keep the cartridge slot empty when entering <code>RPI-RP2</code> BOOTSEL mode or flashing <code>.uf2</code> firmware.
+    </div>
+
+    <section>
+      <h2>What It Does</h2>
+      <div class="grid">
+        <div class="card">
+          <h2>Cartridge Inspector &amp; Diagnostics</h2>
+          <ul>
+            <li>Boots safely over USB with no cartridge seated (<code>CART_STATE_NONE</code>).</li>
+            <li>Reads 64-byte N64 ROM headers, game title, product code, region, CIC chip, and header CRCs.</li>
+            <li>Distinguishes read-only original MaskROMs from writable CFI/JEDEC flash reproduction boards.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h2>ROM &amp; Save Dumping</h2>
+          <ul>
+            <li>Dumps retail ROMs (4 MB–64 MB) with automatic mirror/open-bus sizing.</li>
+            <li>Supports 4K/16K EEPROM (<code>.eep</code>), 32 KB SRAM (<code>.sra</code>), and 128 KB FlashRAM (<code>.fla</code>).</li>
+            <li>Generates <code>.sha256</code> sidecar hashes alongside exported files.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h2>Backups &amp; Format Conversion</h2>
+          <ul>
+            <li>Converts ROMs between <code>.z64</code> (Big-Endian), <code>.v64</code> (Byte-Swapped), and <code>.n64</code> (Word-Swapped).</li>
+            <li>Resizes/normalizes save files (<code>512 B</code>–<code>128 KB</code>) with clear warnings before trimming.</li>
+            <li>Verifies hardware format compatibility before any write job is allowed.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h2>Hardware-First Write Safety</h2>
+          <ul>
+            <li><code>/WE</code> (<code>GPIO 18</code>) stays locked as a pulled-up input by default.</li>
+            <li>Writes require a verified SHA-256 backup, two-step confirmation, and <code>CMD_ARM_WRITE</code> magic/CRC validation.</li>
+            <li>Uses TinyUSB Vendor Bulk mode instead of MSC to prevent Android auto-mounts and stray <code>LOST.DIR</code> writes.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Quick Setup (Android)</h2>
+      <div class="card">
+        <ul>
+          <li>Install the latest signed <strong>APK</strong> above and ensure <strong>Shizuku</strong> is running on your Android device.</li>
+          <li>Connect your <strong>Auroxin N64xCart Dumper REV 2.1</strong> over USB-C OTG with <strong>no cartridge inserted</strong>.</li>
+          <li>Open the <strong>Firmware</strong> tab to flash the bundled <code>custom_dumper.uf2</code> (or revert to <code>factory_aurox.uf2</code> via <code>RPI-RP2</code> BOOTSEL mode).</li>
+          <li>Once connected, seat a cartridge, tap <strong>Inspect Cart</strong>, and back up both ROM and save before ever arming <code>/WE</code>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <footer>
+      <p>
+        Independent companion project — not an official Auroxin release.
+        Retains upstream notices for Pico SDK, TinyUSB, and Shizuku-API.
+        Auroxin's original hardware files are licensed non-commercially.
+      </p>
+      <p style="margin-top: 6px;">
+        <a href="https://github.com/CanC-Code/pico-aurox-cart-cfw/releases">All Releases</a> ·
+        <a href="https://github.com/Auroxin/N64xCart-Dumper">Upstream Hardware (Auroxin v2.1)</a>
+      </p>
+    </footer>
+  </div>
+
+  <script>
+    (async () => {
+      const btn = document.getElementById("download-btn");
+      const meta = document.getElementById("release-meta");
+      try {
+        const res = await fetch("https://api.github.com/repos/CanC-Code/pico-aurox-cart-cfw/releases/latest");
+        if (!res.ok) throw new Error("No published release yet");
+        const rel = await res.json();
+        const apk = (rel.assets || []).find(a => a.name.toLowerCase().endsWith(".apk"));
+        if (apk) {
+          btn.href = apk.browser_download_url;
+          const mb = (apk.size / (1024 * 1024)).toFixed(1);
+          btn.textContent = `Download ${rel.tag_name || "Latest"} APK (${mb} MB)`;
+          meta.textContent = `${apk.name} · Published ${new Date(rel.published_at).toLocaleDateString()}`;
+        } else {
+          meta.textContent = `Latest release: ${rel.tag_name || "available"} (open Releases to view files)`;
+        }
+      } catch {
+        meta.textContent = "Visit GitHub Releases to download the latest APK build.";
+      }
+    })();
+  </script>
+</body>
+</html>
