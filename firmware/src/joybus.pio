@@ -28,3 +28,10 @@ in_loop:
     nop [31]                 ; Wait ~1.28 us
     in pins, 1 [5]           ; Sample at ~1.52 us ('1' is HIGH, '0' is LOW)
     jmp in_loop
+
+public clockgen:
+    set pindirs, 1           ; Drive GPIO 25 (N64_EEPROM_CLK) as output
+clockgen_loop:
+    set pins, 1 [5]          ; HIGH for 6 cycles
+    set pins, 0 [4]          ; LOW for 5 cycles (plus jmp = 6 cycles)
+    jmp clockgen_loop
