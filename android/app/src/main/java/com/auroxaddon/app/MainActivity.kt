@@ -968,7 +968,7 @@ class MainActivity : AppCompatActivity() {
       return Pair(false, "Identify a seated cartridge first before flashing hardware")
     }
     return if (forRom) {
-      if (!isWritableCart) {
+      if (cartMediaCategory == "ORIGINAL") {
         return Pair(false, "Target cartridge is not writable flash (MaskROM / locked); flashing blocked")
       }
       if ((bytes.size % 2) != 0) {
