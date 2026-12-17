@@ -217,16 +217,10 @@ static bool joybus_pio_tx_and_rx(const uint8_t *tx, size_t tx_len, uint8_t *rx, 
   gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
   gpio_pull_up(N64_EEPROM_DAT_PIN);
 
-  /* Send command bytes + stop bit using the exact open-drain timing proven to wake NKTE (0x51) */
-  uint32_t irq_state = save_and_disable_interrupts();
-  for (size_t i = 0u; i < tx_len; ++i) {
-    joybus_send_byte(tx[i]);
-  }
-  joybus_send_stop();
-
   bool ok = true;
+  uint32_t irq_state = save_and_disable_interrupts();
   if (rx_len > 0u) {
-    /* Hand GPIO 24 straight to pre-initialized pio0 SM0 inmode without re-init delays */
+    /* Pre-configure pio0 SM0 for inmode BEFORE sending so RX turnaround is immediate */
     joybus_pio_init_once();
     pio_sm_set_enabled(pio0, 0u, false);
     pio_sm_clear_fifos(pio0, 0u);
@@ -237,6 +231,15 @@ static bool joybus_pio_tx_and_rx(const uint8_t *tx, size_t tx_len, uint8_t *rx, 
     sm_config_set_in_shift(&c, false, true, 8u);
     sm_config_set_clkdiv(&c, 5.0f);
     pio_sm_init(pio0, 0u, s_jb_pio_offset + joybus_offset_inmode, &c);
+  }
+
+  /* Send command bytes + stop bit using the exact open-drain timing proven to wake NKTE (0x51) */
+  for (size_t i = 0u; i < tx_len; ++i) {
+    joybus_send_byte(tx[i]);
+  }
+  joybus_send_stop();
+
+  if (rx_len > 0u) {
     pio_sm_set_enabled(pio0, 0u, true);
 
     for (size_t i = 0u; i < rx_len; ++i) {
