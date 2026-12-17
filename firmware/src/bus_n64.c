@@ -208,6 +208,7 @@ static void joybus_pio_set_mode(bool tx_mode) {
 }
 
 static void joybus_ensure_clk_2mhz(void);
+static void joybus_send_byte(uint8_t byte);
 static void joybus_send_stop(void);
 
 static bool joybus_pio_tx_and_rx(const uint8_t *tx, size_t tx_len, uint8_t *rx, size_t rx_len) {
