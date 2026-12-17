@@ -457,8 +457,7 @@ static bool eeprom_write_block8(uint8_t block_idx, const uint8_t in_block[8]) {
   if (!joybus_recv_bytes(&ack, 1u)) {
     return false;
   }
-  busy_wait_ms(12u);
-  #if !defined(PICO_SIM_MOCK)
+#if !defined(PICO_SIM_MOCK)
   busy_wait_ms(15u);
 #endif
   return (ack == 0x00u);
