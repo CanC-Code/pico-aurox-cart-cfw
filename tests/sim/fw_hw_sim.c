@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "hardware/clocks.h"
 #include "hardware/gpio.h"
 #include "pico/bootrom.h"
 #include "pico/time.h"
@@ -46,6 +47,7 @@ static size_t   s_jb_rx_byte_cnt = 0u;
 static uint8_t  s_jb_cur_byte = 0u;
 static uint8_t  s_jb_cur_bit = 0u;
 static uint8_t  s_jb_recv_phase = 0u;
+static uint64_t s_jb_low_cycles = 0u;
 
 static bool     s_bootsel_triggered = false;
 static uint32_t s_bootsel_usb_mask = 0u;
@@ -66,6 +68,10 @@ static void jb_queue_response(const uint8_t *data, size_t len) {
     }
   }
   s_jb_tx_bits[s_jb_tx_count++] = 1u; /* Stop bit */
+  s_jb_rx_byte_cnt = 0u;
+  s_jb_cur_byte = 0u;
+  s_jb_cur_bit = 0u;
+  s_jb_low_cycles = 0u;
 }
 
 static void jb_on_host_command_complete(void) {
@@ -73,6 +79,7 @@ static void jb_on_host_command_complete(void) {
     s_jb_rx_byte_cnt = 0u;
     s_jb_cur_bit = 0u;
     s_jb_cur_byte = 0u;
+    s_jb_low_cycles = 0u;
     return;
   }
   uint8_t cmd = s_jb_rx_bytes[0];
@@ -97,6 +104,8 @@ static void jb_on_host_command_complete(void) {
   s_jb_rx_byte_cnt = 0u;
   s_jb_cur_bit = 0u;
   s_jb_cur_byte = 0u;
+  s_jb_low_cycles = 0u;
+  s_jb_recv_phase = 0u;
 }
 
 static void handle_flashram_write32(uint32_t addr, uint32_t val) {
@@ -146,9 +155,22 @@ void gpio_set_dir(unsigned int gpio, bool out) {
   if (gpio < 30u) {
     uint8_t prev_dir = s_gpio_dir[gpio];
     s_gpio_dir[gpio] = out ? GPIO_OUT : GPIO_IN;
-    if (gpio == 24u && prev_dir == GPIO_IN && out && s_jb_tx_idx < s_jb_tx_count) {
-      s_jb_tx_count = 0u;
-      s_jb_tx_idx = 0u;
+    if (gpio == 24u && prev_dir == GPIO_OUT && !out && s_gpio_out[24u] == 0u && s_jb_low_cycles > 0u) {
+      if (s_jb_cur_bit == 0u && s_jb_rx_byte_cnt > 0u && s_jb_low_cycles < 250u) {
+        s_jb_low_cycles = 0u;
+        jb_on_host_command_complete();
+      } else {
+        uint8_t bval = (s_jb_low_cycles >= 250u) ? 0u : 1u;
+        s_jb_cur_byte = (uint8_t)((s_jb_cur_byte << 1) | bval);
+        s_jb_low_cycles = 0u;
+        if (++s_jb_cur_bit == 8u) {
+          if (s_jb_rx_byte_cnt < sizeof(s_jb_rx_bytes)) {
+            s_jb_rx_bytes[s_jb_rx_byte_cnt++] = s_jb_cur_byte;
+          }
+          s_jb_cur_byte = 0u;
+          s_jb_cur_bit = 0u;
+        }
+      }
     }
   }
 }
@@ -215,6 +237,9 @@ void gpio_put_masked(uint32_t mask, uint32_t value) {
 
 bool gpio_get(unsigned int gpio) {
   if (gpio == 24u && s_gpio_dir[24u] == GPIO_IN) {
+    if (s_jb_tx_idx >= s_jb_tx_count && s_jb_rx_byte_cnt > 0u) {
+      jb_on_host_command_complete();
+    }
     if (s_jb_tx_idx >= s_jb_tx_count) {
       return true;
     }
@@ -310,6 +335,14 @@ void busy_wait_us(uint64_t delay_us) {
 }
 
 void busy_wait_ms(uint32_t delay_ms) { (void)delay_ms; }
+void busy_wait_us_32(uint32_t delay_us) { (void)delay_us; }
+void busy_wait_at_least_cycles(uint64_t minimum_cycles) {
+  if (s_gpio_dir[24u] == GPIO_OUT && s_gpio_out[24u] == 0u) {
+    s_jb_low_cycles = minimum_cycles;
+  } else if (s_gpio_dir[24u] == GPIO_IN && s_jb_low_cycles > 0u) {
+    s_jb_low_cycles = 0u;
+  }
+}
 
 void reset_usb_boot(uint32_t usb_activity_gpio_pin_mask, uint32_t disable_interface_mask) {
   s_bootsel_triggered = true;

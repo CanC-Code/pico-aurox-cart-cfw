@@ -3,6 +3,7 @@
 
 #include <string.h>
 #include "hardware/gpio.h"
+#include "hardware/clocks.h"
 
 enum {
   N64_RD_GPIO          = 19u,
@@ -178,17 +179,25 @@ static void joybus_init_idle(void) {
   gpio_pull_up(N64_EEPROM_DAT_PIN);
 }
 
+static inline uint32_t joybus_cycles_per_us(void) {
+  uint32_t hz = clock_get_hz(clk_sys);
+  return (hz >= 1000000u) ? (hz / 1000000u) : 125u;
+}
+
 static void joybus_send_bit(bool bit) {
+  uint32_t cpu_us = joybus_cycles_per_us();
   gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_OUT);
   gpio_put(N64_EEPROM_DAT_PIN, false);
   if (bit) {
-    busy_wait_us_32(1u);
+    busy_wait_at_least_cycles(cpu_us * 1u);
     gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
-    busy_wait_us_32(3u);
+    gpio_pull_up(N64_EEPROM_DAT_PIN);
+    busy_wait_at_least_cycles(cpu_us * 3u);
   } else {
-    busy_wait_us_32(3u);
+    busy_wait_at_least_cycles(cpu_us * 3u);
     gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
-    busy_wait_us_32(1u);
+    gpio_pull_up(N64_EEPROM_DAT_PIN);
+    busy_wait_at_least_cycles(cpu_us * 1u);
   }
 }
 
@@ -199,27 +208,30 @@ static void joybus_send_byte(uint8_t byte) {
 }
 
 static void joybus_send_stop(void) {
+  uint32_t cpu_us = joybus_cycles_per_us();
   gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_OUT);
   gpio_put(N64_EEPROM_DAT_PIN, false);
-  busy_wait_us_32(1u);
+  busy_wait_at_least_cycles(cpu_us * 1u);
   gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
-  busy_wait_us_32(2u);
+  gpio_pull_up(N64_EEPROM_DAT_PIN);
 }
 
 static bool joybus_recv_bit(bool *out_bit) {
-  uint32_t timeout = 200u;
+  uint32_t cpu_us = joybus_cycles_per_us();
+  uint32_t timeout = 400u;
   while (gpio_get(N64_EEPROM_DAT_PIN) && timeout > 0u) {
-    busy_wait_us_32(1u);
+    busy_wait_at_least_cycles(cpu_us / 2u);
     timeout--;
   }
   if (timeout == 0u) {
     return false;
   }
-  busy_wait_us_32(2u);
+  /* Sample at ~1.5 us after falling edge: '1' bit is already HIGH, '0' bit stays LOW until ~3 us */
+  busy_wait_at_least_cycles((cpu_us * 3u) / 2u);
   *out_bit = gpio_get(N64_EEPROM_DAT_PIN);
-  timeout = 200u;
+  timeout = 400u;
   while (!gpio_get(N64_EEPROM_DAT_PIN) && timeout > 0u) {
-    busy_wait_us_32(1u);
+    busy_wait_at_least_cycles(cpu_us / 2u);
     timeout--;
   }
   return (timeout > 0u);
@@ -247,28 +259,41 @@ static bool joybus_recv_bytes(uint8_t *dst, size_t len) {
 }
 
 static uint8_t eeprom_probe_type(void) {
-  joybus_init_idle();
-  joybus_send_byte(0x00u);
-  joybus_send_stop();
-  uint8_t id[3] = {0u, 0u, 0u};
-  if (!joybus_recv_bytes(id, sizeof(id))) {
-    return N64P_SAVE_NONE;
-  }
-  if (id[0] == 0x00u && id[1] == 0x80u) {
-    return N64P_SAVE_EEPROM_4K;
-  }
-  if (id[0] == 0x00u && id[1] == 0xC0u) {
-    return N64P_SAVE_EEPROM_16K;
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    joybus_init_idle();
+    busy_wait_us_32(100u);
+    joybus_send_byte(0x00u);
+    joybus_send_stop();
+    uint8_t id[3] = {0u, 0u, 0u};
+    bool got_id = joybus_recv_bytes(id, sizeof(id));
+    if (got_id) {
+
+      if (id[0] == 0x00u && id[1] == 0x80u) {
+        return N64P_SAVE_EEPROM_4K;
+      }
+      if (id[0] == 0x00u && id[1] == 0xC0u) {
+        return N64P_SAVE_EEPROM_16K;
+      }
+    }
+    busy_wait_us_32(250u);
   }
   return N64P_SAVE_NONE;
 }
 
 static bool eeprom_read_block8(uint8_t block_idx, uint8_t out_block[8]) {
-  joybus_init_idle();
-  joybus_send_byte(0x04u);
-  joybus_send_byte(block_idx);
-  joybus_send_stop();
-  return joybus_recv_bytes(out_block, 8u);
+  for (int attempt = 0; attempt < 4; ++attempt) {
+    joybus_init_idle();
+    busy_wait_us_32(100u);
+    joybus_send_byte(0x04u);
+    joybus_send_byte(block_idx);
+    joybus_send_stop();
+    if (joybus_recv_bytes(out_block, 8u)) {
+      busy_wait_us_32(200u);
+      return true;
+    }
+    busy_wait_us_32(250u);
+  }
+  return false;
 }
 
 static bool eeprom_write_block8(uint8_t block_idx, const uint8_t in_block[8]) {

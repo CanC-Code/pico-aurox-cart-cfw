@@ -435,14 +435,24 @@ object UsbSessionManager {
             length = rxBuf.size,
             timeoutMs = 1500
           )
+          if (read >= 17) {
+            val status = rxBuf[16].toInt() and 0xFF
+            if (status != 0) {
+              internalFile.delete()
+              val reason = when (status) {
+                1 -> "BAD_REQ"
+                2 -> "NO_CART"
+                3 -> "LOCKED"
+                4 -> "HW_FAIL (save chip / bus no response)"
+                5 -> "BAD_CRC"
+                else -> "ERR_$status"
+              }
+              return Result.failure(IllegalStateException("Device status=$status ($reason) at offset 0x${offset.toString(16)}"))
+            }
+          }
           if (read < 17 + chunk) {
             internalFile.delete()
             return Result.failure(IllegalStateException("USB read timeout/short ($read B) at offset 0x${offset.toString(16)}"))
-          }
-          val status = rxBuf[16].toInt() and 0xFF
-          if (status != 0) {
-            internalFile.delete()
-            return Result.failure(IllegalStateException("Device status=$status at offset 0x${offset.toString(16)} (check cart seating)"))
           }
           out.write(rxBuf, 17, chunk)
           digest.update(rxBuf, 17, chunk)
