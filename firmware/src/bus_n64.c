@@ -247,6 +247,7 @@ static void joybus_ensure_clk_2mhz(void) {
   sm_config_set_clkdiv(&c, 5.0f);
   pio_sm_init(pio1, 1u, offset + joybus_offset_clockgen, &c);
   pio_sm_set_enabled(pio1, 1u, true);
+  busy_wait_us_32(500u);
   s_joybus_clk_started = true;
 }
 
@@ -270,9 +271,11 @@ static void joybus_encode_pio(const uint8_t *cmd, size_t len, uint32_t *out, siz
 }
 
 static void joybus_init_idle(void) {
-  gpio_init(N64_EEPROM_CLK_PIN);
-  gpio_set_dir(N64_EEPROM_CLK_PIN, GPIO_OUT);
-  gpio_put(N64_EEPROM_CLK_PIN, true);
+  if (!s_joybus_clk_started) {
+    gpio_init(N64_EEPROM_CLK_PIN);
+    gpio_set_dir(N64_EEPROM_CLK_PIN, GPIO_OUT);
+    gpio_put(N64_EEPROM_CLK_PIN, true);
+  }
   gpio_init(N64_EEPROM_DAT_PIN);
   gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
   gpio_pull_up(N64_EEPROM_DAT_PIN);
