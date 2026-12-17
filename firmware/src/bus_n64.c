@@ -213,8 +213,8 @@ static void joybus_pio_tx_and_rx(const uint8_t *tx, size_t tx_len, uint8_t *rx, 
   for (size_t i = 0u; i < tx_len; ++i) {
     pio_sm_put_blocking(pio0, 0u, ((uint32_t)tx[i]) << 24);
   }
-  /* Allow last byte to shift out, then send stop pulse */
-  busy_wait_us_32(36u);
+  /* Allow all TX bytes (~32 us/byte at 25 MHz PIO clk) to shift out, then send stop pulse */
+  busy_wait_us_32((uint32_t)tx_len * 36u + 12u);
   pio_sm_set_enabled(pio0, 0u, false);
   gpio_init(N64_EEPROM_DAT_PIN);
   joybus_send_stop();
@@ -354,10 +354,18 @@ static uint8_t eeprom_probe_type(void) {
   for (int attempt = 0; attempt < 3; ++attempt) {
     joybus_init_idle();
     busy_wait_us_32(100u);
+    uint8_t id[3] = {0u, 0u, 0u};
+    bool got_id = false;
+#if !defined(PICO_SIM_MOCK)
+    uint8_t tx_cmd[1] = {0x00u};
+    memset(id, 0xFFu, sizeof(id));
+    joybus_pio_tx_and_rx(tx_cmd, sizeof(tx_cmd), id, sizeof(id));
+    got_id = !(id[0] == 0xFFu && id[1] == 0xFFu && id[2] == 0xFFu);
+#else
     joybus_send_byte(0x00u);
     joybus_send_stop();
-    uint8_t id[3] = {0u, 0u, 0u};
-    bool got_id = joybus_recv_bytes(id, sizeof(id));
+    got_id = joybus_recv_bytes(id, sizeof(id));
+#endif
     if (got_id) {
 
       if (id[0] == 0x00u && id[1] == 0x80u) {
@@ -376,12 +384,19 @@ static bool eeprom_read_block8(uint8_t block_idx, uint8_t out_block[8]) {
   for (int attempt = 0; attempt < 6; ++attempt) {
     joybus_init_idle();
     busy_wait_us_32(150u);
+#if !defined(PICO_SIM_MOCK)
+    uint8_t tx_cmd[2] = {0x04u, block_idx};
+    memset(out_block, 0xFFu, 8u);
+    joybus_pio_tx_and_rx(tx_cmd, sizeof(tx_cmd), out_block, 8u);
+    bool ok = true;
+#else
     uint32_t irq_state = save_and_disable_interrupts();
     joybus_send_byte(0x04u);
     joybus_send_byte(block_idx);
     joybus_send_stop();
     bool ok = joybus_recv_bytes(out_block, 8u);
     restore_interrupts(irq_state);
+#endif
     if (ok) {
       busy_wait_us_32(200u);
       return true;
