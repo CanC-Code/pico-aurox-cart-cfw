@@ -212,32 +212,41 @@ static void joybus_send_stop(void);
 
 static bool joybus_pio_tx_and_rx(const uint8_t *tx, size_t tx_len, uint8_t *rx, size_t rx_len) {
   joybus_ensure_clk_2mhz();
-  joybus_pio_set_mode(true);
-  for (size_t i = 0u; i < tx_len; ++i) {
-    pio_sm_put_blocking(pio0, 0u, ((uint32_t)tx[i]) << 24);
-  }
-  /* Allow all TX bytes (~32 us/byte at 25 MHz PIO clk) to shift out, then send stop pulse */
-  busy_wait_us_32((uint32_t)tx_len * 36u + 12u);
-  pio_sm_set_enabled(pio0, 0u, false);
   gpio_init(N64_EEPROM_DAT_PIN);
+  gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
+  gpio_pull_up(N64_EEPROM_DAT_PIN);
+
+  /* Send command bytes + stop bit using the exact open-drain timing proven to wake NKTE (0x51) */
+  uint32_t irq_state = save_and_disable_interrupts();
+  for (size_t i = 0u; i < tx_len; ++i) {
+    joybus_send_byte(tx[i]);
+  }
   joybus_send_stop();
 
+  bool ok = true;
   if (rx_len > 0u) {
-    pio_gpio_init(pio0, N64_EEPROM_DAT_PIN);
-    gpio_pull_up(N64_EEPROM_DAT_PIN);
-    joybus_pio_set_mode(false);
+    /* Hand GPIO 24 straight to pre-initialized pio0 SM0 inmode without re-init delays */
+    joybus_pio_init_once();
+    pio_sm_set_enabled(pio0, 0u, false);
+    pio_sm_clear_fifos(pio0, 0u);
+    pio_sm_restart(pio0, 0u);
+    pio_sm_config c = joybus_program_get_default_config(s_jb_pio_offset);
+    sm_config_set_set_pins(&c, N64_EEPROM_DAT_PIN, 1u);
+    sm_config_set_in_pins(&c, N64_EEPROM_DAT_PIN);
+    sm_config_set_in_shift(&c, false, true, 8u);
+    sm_config_set_clkdiv(&c, 5.0f);
+    pio_sm_init(pio0, 0u, s_jb_pio_offset + joybus_offset_inmode, &c);
+    pio_sm_set_enabled(pio0, 0u, true);
+
     for (size_t i = 0u; i < rx_len; ++i) {
-      uint32_t timeout = 2000u;
+      uint32_t timeout = 2500u;
       while (pio_sm_is_rx_fifo_empty(pio0, 0u) && timeout > 0u) {
         busy_wait_us_32(1u);
         timeout--;
       }
       if (timeout == 0u) {
-        pio_sm_set_enabled(pio0, 0u, false);
-        gpio_init(N64_EEPROM_DAT_PIN);
-        gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
-        gpio_pull_up(N64_EEPROM_DAT_PIN);
-        return false;
+        ok = false;
+        break;
       }
       rx[i] = (uint8_t)(pio_sm_get(pio0, 0u) & 0xFFu);
     }
@@ -246,7 +255,8 @@ static bool joybus_pio_tx_and_rx(const uint8_t *tx, size_t tx_len, uint8_t *rx, 
     gpio_set_dir(N64_EEPROM_DAT_PIN, GPIO_IN);
     gpio_pull_up(N64_EEPROM_DAT_PIN);
   }
-  return true;
+  restore_interrupts(irq_state);
+  return ok;
 }
 #endif
 
