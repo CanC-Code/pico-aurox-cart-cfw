@@ -6,29 +6,93 @@
   <title>Pico Aurox Cart CFW — Auroxin N64xCart Dumper REV 2.1</title>
   <style>
     :root {
-      --bg: #0f1115;
-      --card: #171b22;
-      --border: #2a313d;
-      --text: #e6edf3;
-      --muted: #9aa6b2;
+      --bg: #0c0f14;
+      --surface: #141922;
+      --surface-alt: #1a212d;
+      --border: #283141;
+      --text: #e6edf5;
+      --muted: #98a6b8;
       --accent: #3b82f6;
       --accent-hover: #2563eb;
-      --warn-bg: #2a2112;
-      --warn-border: #d97706;
       --safe: #22c55e;
+      --warn: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.08);
+      --warn-border: rgba(245, 158, 11, 0.45);
+      --radius: 12px;
+      --maxw: 1020px;
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.55;
-      padding: 24px 16px 56px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
     }
-    .wrap { max-width: 820px; margin: 0 auto; }
+
+    /* Navigation */
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(12, 15, 20, 0.88);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: var(--maxw);
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+      color: #fff;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--safe);
+      display: inline-block;
+    }
+    .nav-links {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: color 0.15s ease;
+    }
+    .nav-links a:hover { color: #fff; }
+
+    /* Container */
+    .wrap {
+      max-width: var(--maxw);
+      margin: 0 auto;
+      padding: 0 20px 64px;
+    }
+
+    /* Hero */
     header {
+      padding: 52px 0 36px;
       text-align: center;
-      padding: 28px 0 24px;
     }
     .pill {
       display: inline-block;
@@ -39,84 +103,231 @@
       color: var(--safe);
       border: 1px solid rgba(34, 197, 94, 0.35);
       background: rgba(34, 197, 94, 0.08);
-      padding: 4px 12px;
+      padding: 5px 14px;
       border-radius: 999px;
-      margin-bottom: 14px;
+      margin-bottom: 18px;
     }
-    h1 { font-size: 32px; line-height: 1.2; margin-bottom: 10px; }
-    .subtitle { color: var(--muted); font-size: 16px; max-width: 640px; margin: 0 auto 24px; }
-    .cta-group { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-bottom: 10px; }
+    h1 {
+      font-size: clamp(28px, 5vw, 44px);
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      margin-bottom: 14px;
+      color: #fff;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: clamp(15px, 2.2vw, 18px);
+      max-width: 700px;
+      margin: 0 auto 28px;
+    }
+    .cta-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: center;
+      margin-bottom: 12px;
+    }
     .btn {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 8px;
       text-decoration: none;
       font-weight: 600;
       font-size: 15px;
-      padding: 12px 22px;
+      padding: 13px 24px;
       border-radius: 10px;
-      transition: background 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
     }
+    .btn:active { transform: translateY(1px); }
     .btn-primary { background: var(--accent); color: #fff; }
     .btn-primary:hover { background: var(--accent-hover); }
     .btn-secondary {
-      background: var(--card);
+      background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
     }
-    .release-meta { font-size: 13px; color: var(--muted); min-height: 20px; }
+    .btn-secondary:hover { border-color: #42526b; background: var(--surface-alt); }
+    .release-meta {
+      font-size: 13px;
+      color: var(--muted);
+      min-height: 20px;
+    }
+
+    /* Alert Banner */
     .notice {
       background: var(--warn-bg);
       border: 1px solid var(--warn-border);
-      border-radius: 12px;
-      padding: 14px 18px;
-      margin: 22px 0;
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      margin: 12px 0 36px;
       font-size: 14px;
+      color: #fde68a;
     }
     .notice strong { color: #fbbf24; }
-    .grid {
+    .notice p + p { margin-top: 6px; color: var(--text); }
+
+    /* Sections */
+    section { margin-top: 44px; scroll-margin-top: 76px; }
+    section > h2 {
+      font-size: 24px;
+      letter-spacing: -0.01em;
+      margin-bottom: 8px;
+      color: #fff;
+    }
+    .section-lead {
+      color: var(--muted);
+      font-size: 15px;
+      margin-bottom: 20px;
+      max-width: 780px;
+    }
+
+    /* Grids & Cards */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .grid-3 {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 14px;
-      margin: 22px 0;
+      gap: 16px;
     }
     .card {
-      background: var(--card);
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px;
+      border-radius: var(--radius);
+      padding: 20px;
     }
-    .card h2 { font-size: 16px; margin-bottom: 8px; color: #fff; }
-    .card p, .card li { font-size: 14px; color: var(--muted); }
-    .card ul { padding-left: 18px; }
+    .card h3 {
+      font-size: 16px;
+      color: #fff;
+      margin-bottom: 8px;
+    }
+    .card p, .card li {
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .card ul, .card ol {
+      padding-left: 18px;
+    }
     .card li { margin-bottom: 6px; }
-    section { margin-top: 28px; }
-    section h2 { font-size: 20px; margin-bottom: 12px; }
+    .card li strong { color: var(--text); }
+
+    /* Steps */
+    .steps {
+      display: grid;
+      gap: 14px;
+    }
+    .step {
+      display: grid;
+      grid-template-columns: 38px 1fr;
+      gap: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      align-items: start;
+    }
+    .step-num {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(59, 130, 246, 0.14);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #60a5fa;
+      font-weight: 700;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .step h3 { font-size: 16px; color: #fff; margin-bottom: 4px; }
+    .step p { font-size: 14px; color: var(--muted); }
+    .step a { color: #60a5fa; text-decoration: none; font-weight: 500; }
+    .step a:hover { text-decoration: underline; }
+
+    /* Comparison Table */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 560px;
+      font-size: 14px;
+    }
+    th, td {
+      text-align: left;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: var(--surface-alt);
+      color: #fff;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    td { color: var(--muted); }
+    tr:last-child td { border-bottom: none; }
+    td strong { color: var(--text); }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+      background: rgba(255, 255, 255, 0.07);
+      color: #dbeafe;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
     footer {
-      margin-top: 40px;
-      padding-top: 18px;
+      margin-top: 56px;
+      padding-top: 24px;
       border-top: 1px solid var(--border);
+      text-align: center;
       font-size: 13px;
       color: var(--muted);
-      text-align: center;
     }
     footer a { color: #60a5fa; text-decoration: none; }
-    code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.9em;
-      background: rgba(255,255,255,0.06);
-      padding: 1px 5px;
-      border-radius: 4px;
+    footer a:hover { text-decoration: underline; }
+    footer p + p { margin-top: 8px; }
+
+    @media (max-width: 600px) {
+      header { padding: 36px 0 24px; }
+      .cta-group .btn { width: 100%; }
+      .nav-inner { justify-content: center; }
+      .step { grid-template-columns: 32px 1fr; gap: 12px; padding: 16px; }
+      .step-num { width: 32px; height: 32px; font-size: 14px; }
     }
   </style>
 </head>
 <body>
-  <div class="wrap">
+  <nav>
+    <div class="nav-inner">
+      <a class="brand" href="#">
+        <span class="brand-dot"></span>
+        Pico Aurox Cart CFW
+      </a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#how-it-works">How It Works</a>
+        <a href="#setup">Setup Guide</a>
+        <a href="#comparison">CFW vs Stock</a>
+        <a href="#safety">Safety</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="wrap">
     <header>
-      <div class="pill">Custom Firmware + Android Companion App</div>
+      <div class="pill">REV 2.1 Custom Firmware · Android Companion</div>
       <h1>Pico Aurox Cart CFW</h1>
       <p class="subtitle">
-        Independent custom RP2040 firmware and Shizuku-powered Android companion app
+        Independent RP2040 custom firmware and Shizuku-powered Android companion app
         built specifically for <strong>Revision 2.1</strong> hardware of the
         <strong>Auroxin N64xCart Dumper</strong>.
       </p>
@@ -124,83 +335,236 @@
         <a id="download-btn" class="btn btn-primary" href="https://github.com/CanC-Code/pico-aurox-cart-cfw/releases/latest">
           Download Latest APK
         </a>
-        <a class="btn btn-secondary" href="https://github.com/CanC-Code/pico-aurox-cart-cfw">
-          View Source on GitHub
+        <a class="btn btn-secondary" href="https://shizuku.rikka.app/" target="_blank" rel="noopener">
+          Get Shizuku
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/CanC-Code/pico-aurox-cart-cfw" target="_blank" rel="noopener">
+          GitHub Repository
         </a>
       </div>
-      <div id="release-meta" class="release-meta">Fetching latest release info…</div>
+      <div id="release-meta" class="release-meta">Checking latest GitHub release…</div>
     </header>
 
     <div class="notice">
-      <strong>Hardware Requirement — REV 2.1 Only:</strong>
-      This custom firmware targets the <strong>N64xCart-Dumper REV 2.1</strong> PCB
-      (which includes the hardware fixes for CIC detection and 4K/16K EEPROM saves).
-      Do <strong>not</strong> use it expecting full CIC/EEPROM support on legacy v1.1 boards.
-      Always keep the cartridge slot empty when entering <code>RPI-RP2</code> BOOTSEL mode or flashing <code>.uf2</code> firmware.
+      <p><strong>Hardware Compatibility — Auroxin N64xCart Dumper REV 2.1 Only:</strong></p>
+      <p>
+        This custom firmware targets the <strong>REV 2.1</strong> PCB layout (which includes hardware fixes for CIC
+        detection and 4K/16K EEPROM saves). Legacy v1.1 boards are not targeted. Always keep the cartridge slot
+        <strong>empty</strong> when entering <code>RPI-RP2</code> BOOTSEL mode or flashing <code>.uf2</code> firmware.
+      </p>
     </div>
 
-    <section>
+    <section id="features">
       <h2>What It Does</h2>
-      <div class="grid">
+      <p class="section-lead">
+        Designed for preservation, cartridge auditing, and safe save management from an Android phone or tablet over USB-C OTG—no PC required.
+      </p>
+      <div class="grid-2">
         <div class="card">
-          <h2>Cartridge Inspector &amp; Diagnostics</h2>
+          <h3>Cartridge Inspector &amp; Verification</h3>
           <ul>
-            <li>Boots safely over USB with no cartridge seated (<code>CART_STATE_NONE</code>).</li>
-            <li>Reads 64-byte N64 ROM headers, game title, product code, region, CIC chip, and header CRCs.</li>
+            <li>Enumerates safely with no cartridge seated (<code>CART_STATE_NONE</code>).</li>
+            <li>Reads the 64-byte N64 header: title, product code, region, CIC chip, and header CRCs.</li>
             <li>Distinguishes read-only original MaskROMs from writable CFI/JEDEC flash reproduction boards.</li>
           </ul>
         </div>
         <div class="card">
-          <h2>ROM &amp; Save Dumping</h2>
+          <h3>ROM &amp; Save Dumping</h3>
           <ul>
-            <li>Dumps retail ROMs (4 MB–64 MB) with automatic mirror/open-bus sizing.</li>
-            <li>Supports 4K/16K EEPROM (<code>.eep</code>), 32 KB SRAM (<code>.sra</code>), and 128 KB FlashRAM (<code>.fla</code>).</li>
-            <li>Generates <code>.sha256</code> sidecar hashes alongside exported files.</li>
+            <li>Dumps retail N64 ROMs from 4 MB to 64 MB with canonical game naming.</li>
+            <li>Supports <strong>4K/16K EEPROM</strong> (<code>.eep</code>), <strong>32 KB SRAM</strong> (<code>.sra</code>), and <strong>128 KB FlashRAM</strong> (<code>.fla</code>).</li>
+            <li>Exports matching <code>.sha256</code> sidecar checksum files to <code>Downloads/PicoAuroxCartCFW</code> or a custom SAF folder.</li>
           </ul>
         </div>
         <div class="card">
-          <h2>Backups &amp; Format Conversion</h2>
+          <h3>Backups &amp; Format Conversion</h3>
           <ul>
-            <li>Converts ROMs between <code>.z64</code> (Big-Endian), <code>.v64</code> (Byte-Swapped), and <code>.n64</code> (Word-Swapped).</li>
-            <li>Resizes/normalizes save files (<code>512 B</code>–<code>128 KB</code>) with clear warnings before trimming.</li>
-            <li>Verifies hardware format compatibility before any write job is allowed.</li>
+            <li>Converts ROM byte order between <code>.z64</code> (Big-Endian), <code>.v64</code> (Byte-Swapped), and <code>.n64</code> (Word-Swapped).</li>
+            <li>Normalizes and resizes save files (<code>512 B</code>–<code>128 KB</code>) with clear warnings before trimming.</li>
+            <li>Validates hardware format compatibility before any write job can start.</li>
           </ul>
         </div>
         <div class="card">
-          <h2>Hardware-First Write Safety</h2>
+          <h3>In-App Firmware Management</h3>
           <ul>
-            <li><code>/WE</code> (<code>GPIO 18</code>) stays locked as a pulled-up input by default.</li>
-            <li>Writes require a verified SHA-256 backup, two-step confirmation, and <code>CMD_ARM_WRITE</code> magic/CRC validation.</li>
-            <li>Uses TinyUSB Vendor Bulk mode instead of MSC to prevent Android auto-mounts and stray <code>LOST.DIR</code> writes.</li>
+            <li>Bundles both <code>custom_dumper.uf2</code> and stock <code>factory_aurox.uf2</code> inside the APK.</li>
+            <li>Triggers <code>CMD_REBOOT_BOOTSEL</code> (<code>0x7F</code>) for button-free updates once CFW is installed.</li>
+            <li>Revert back to stock Auroxin v2.1 firmware at any time with an empty cartridge slot.</li>
           </ul>
         </div>
       </div>
     </section>
 
-    <section>
-      <h2>Quick Setup (Android)</h2>
-      <div class="card">
-        <ul>
-          <li>Install the latest signed <strong>APK</strong> above and ensure <strong>Shizuku</strong> is running on your Android device.</li>
-          <li>Connect your <strong>Auroxin N64xCart Dumper REV 2.1</strong> over USB-C OTG with <strong>no cartridge inserted</strong>.</li>
-          <li>Open the <strong>Firmware</strong> tab to flash the bundled <code>custom_dumper.uf2</code> (or revert to <code>factory_aurox.uf2</code> via <code>RPI-RP2</code> BOOTSEL mode).</li>
-          <li>Once connected, seat a cartridge, tap <strong>Inspect Cart</strong>, and back up both ROM and save before ever arming <code>/WE</code>.</li>
-        </ul>
+    <section id="how-it-works">
+      <h2>How It Works</h2>
+      <p class="section-lead">
+        Instead of mounting the cartridge as a writable USB flash drive, the firmware uses a dedicated binary protocol over TinyUSB Vendor Bulk mode.
+      </p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>1. Shizuku USB Bridge</h3>
+          <p>
+            The Android app uses <a href="https://shizuku.rikka.app/" target="_blank" rel="noopener" style="color:#60a5fa;">Shizuku</a>
+            (<code>UserService</code> over AIDL) to obtain raw <code>/dev/bus/usb</code> file descriptors cleanly without repeated Android storage mounts or permission churn.
+          </p>
+        </div>
+        <div class="card">
+          <h3>2. “N64P” Vendor Protocol</h3>
+          <p>
+            Native C++ JNI (<code>USBDEVFS_BULK</code>) sends structured little-endian packets (<code>0x4E363450</code>) to the RP2040 for inspection, bounded range reads, CFI probes, and guarded writes.
+          </p>
+        </div>
+        <div class="card">
+          <h3>3. Hardware /WE Lock</h3>
+          <p>
+            The write-enable pin (<code>/WE</code>, <code>GPIO 18</code>) boots as a high-impedance pulled-up input and only unlocks when explicitly armed with a magic token, verified backup, and matching header CRC32.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="setup">
+      <h2>Setup &amp; Usage Guide</h2>
+      <p class="section-lead">
+        Follow these steps on your Android device the first time you connect your Auroxin N64xCart Dumper REV 2.1.
+      </p>
+      <div class="steps">
+        <div class="step">
+          <div class="step-num">1</div>
+          <div>
+            <h3>Install Shizuku &amp; Start the Service</h3>
+            <p>
+              Download and install <a href="https://shizuku.rikka.app/" target="_blank" rel="noopener">Shizuku</a>
+              (from Google Play or GitHub). Start it via <strong>Wireless Debugging</strong> (Android 11+) or ADB,
+              and confirm the Shizuku app shows <em>“Shizuku is running.”</em>
+            </p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">2</div>
+          <div>
+            <h3>Install Pico Aurox Cart CFW &amp; Grant Shizuku Permission</h3>
+            <p>
+              Install the latest signed APK from the button above. Launch the app, allow Shizuku access when prompted,
+              and verify the top status badge reads <code>SHIZUKU: BOUND</code> and <code>/WE: LOCKED SAFE</code>.
+            </p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">3</div>
+          <div>
+            <h3>Flash <code>custom_dumper.uf2</code> (Cartridge Slot Empty)</h3>
+            <p>
+              With <strong>no cartridge inserted</strong>, hold the <strong>BOOT</strong> button on the Auroxin v2.1 board while
+              connecting it via USB-C OTG so it enters <code>RPI-RP2</code> mode. Open the <strong>Firmware</strong> tab and tap
+              <strong>Flash Custom CFW UF2</strong>. The board will reboot automatically into CFW mode.
+            </p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">4</div>
+          <div>
+            <h3>Inspect &amp; Back Up a Cartridge</h3>
+            <p>
+              Disconnect USB-C OTG, seat your N64 cartridge firmly, reconnect, and tap <strong>Inspect Cart</strong>.
+              Confirm the detected title, region, CIC chip, and save chip. Open <strong>Backup &amp; Write</strong> to dump
+              the ROM, save, or both with automatic <code>.sha256</code> verification.
+            </p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">5</div>
+          <div>
+            <h3>Convert Formats &amp; Write Safely (Optional)</h3>
+            <p>
+              Use the <strong>Backups &amp; Tools</strong> tab to inspect saved dumps, verify checksums, and convert between
+              <code>.z64</code>/<code>.v64</code>/<code>.n64</code> or resize saves. Before writing a save to an original/repro cart
+              or flashing a writable repro ROM, complete the two-step backup confirmation and arm <code>/WE</code>.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="comparison">
+      <h2>Custom CFW vs. Stock Auroxin Firmware</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th>Pico Aurox Cart CFW (REV 2.1)</th>
+              <th>Stock Auroxin Firmware</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>USB Transport</strong></td>
+              <td>TinyUSB Vendor Bulk (no OS auto-mounts or stray <code>LOST.DIR</code> writes)</td>
+              <td>USB Mass Storage (virtual FAT16 drive)</td>
+            </tr>
+            <tr>
+              <td><strong>Empty-Slot Startup</strong></td>
+              <td>Enumerates safely as <code>CART_STATE_NONE</code></td>
+              <td>Requires a cartridge seated for virtual files</td>
+            </tr>
+            <tr>
+              <td><strong>Write Protection</strong></td>
+              <td><code>/WE</code> locked (<code>GPIO_IN</code> + pull-up) by default; 2-step arm + CRC32</td>
+              <td>Direct write access via virtual drive</td>
+            </tr>
+            <tr>
+              <td><strong>Integrity &amp; Tools</strong></td>
+              <td>Automatic <code>.sha256</code> sidecars, format conversion, pre-flash checks</td>
+              <td>Static <code>CartInfo.txt</code> &amp; raw file views</td>
+            </tr>
+            <tr>
+              <td><strong>PC / Non-Android Use</strong></td>
+              <td>Switch back to <code>factory_aurox.uf2</code> anytime for drag-and-drop PC use</td>
+              <td>Plug-and-play drive on Windows / macOS / Linux</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="safety">
+      <h2>Safety &amp; Troubleshooting Tips</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Hardware Care</h3>
+          <ul>
+            <li>Always unplug USB-C OTG before inserting or removing a cartridge.</li>
+            <li>Use a full USB-C data cable (not charge-only).</li>
+            <li>If a cartridge is unreadable or save detection fails, clean the edge contacts gently and reseat.</li>
+            <li>Never interrupt power while flashing a <code>.uf2</code> firmware image or writing a save.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Reverting to Factory Firmware</h3>
+          <ul>
+            <li>Remove any cartridge from the slot.</li>
+            <li>Open the <strong>Firmware</strong> tab and tap <strong>Restore Factory</strong> (or hold <strong>BOOT</strong> while plugging in).</li>
+            <li>The app flashes the bundled <code>factory_aurox.uf2</code> and the board returns to standard USB drive mode.</li>
+          </ul>
+        </div>
       </div>
     </section>
 
     <footer>
       <p>
         Independent companion project — not an official Auroxin release.
-        Retains upstream notices for Pico SDK, TinyUSB, and Shizuku-API.
+        Retains upstream notices for Pico SDK, TinyUSB, and
+        <a href="https://github.com/RikkaApps/Shizuku-API" target="_blank" rel="noopener">Shizuku-API</a>.
         Auroxin's original hardware files are licensed non-commercially.
       </p>
-      <p style="margin-top: 6px;">
+      <p>
         <a href="https://github.com/CanC-Code/pico-aurox-cart-cfw/releases">All Releases</a> ·
-        <a href="https://github.com/Auroxin/N64xCart-Dumper">Upstream Hardware (Auroxin v2.1)</a>
+        <a href="https://shizuku.rikka.app/" target="_blank" rel="noopener">Shizuku Official Site</a> ·
+        <a href="https://github.com/Auroxin/N64xCart-Dumper" target="_blank" rel="noopener">Upstream Hardware (Auroxin v2.1)</a>
       </p>
     </footer>
-  </div>
+  </main>
 
   <script>
     (async () => {
@@ -217,7 +581,7 @@
           btn.textContent = `Download ${rel.tag_name || "Latest"} APK (${mb} MB)`;
           meta.textContent = `${apk.name} · Published ${new Date(rel.published_at).toLocaleDateString()}`;
         } else {
-          meta.textContent = `Latest release: ${rel.tag_name || "available"} (open Releases to view files)`;
+          meta.textContent = `Latest release: ${rel.tag_name || "available"} — open Releases to view files.`;
         }
       } catch {
         meta.textContent = "Visit GitHub Releases to download the latest APK build.";
