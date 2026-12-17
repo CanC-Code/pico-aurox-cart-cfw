@@ -119,7 +119,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "${{ github.workspace }}/sim-work"
-          gcc -std=c11 -O2 -Wall -Wextra -Werror             -I"${{ github.workspace }}/tests/sim/mock_sdk"             -I"${{ github.workspace }}/shared/include"             -I"${{ github.workspace }}/firmware/src"             "${{ github.workspace }}/tests/sim/fw_hw_sim.c"             "${{ github.workspace }}/firmware/src/protocol_handler.c"             "${{ github.workspace }}/firmware/src/bus_n64.c"             -o "${{ github.workspace }}/sim-work/fw_hw_sim"
+          gcc -std=c11 -DPICO_SIM_MOCK=1 -O2 -Wall -Wextra -Werror             -I"${{ github.workspace }}/tests/sim/mock_sdk"             -I"${{ github.workspace }}/shared/include"             -I"${{ github.workspace }}/firmware/src"             "${{ github.workspace }}/tests/sim/fw_hw_sim.c"             "${{ github.workspace }}/firmware/src/protocol_handler.c"             "${{ github.workspace }}/firmware/src/bus_n64.c"             -o "${{ github.workspace }}/sim-work/fw_hw_sim"
           "${{ github.workspace }}/sim-work/fw_hw_sim"
 
       - name: Compile & run Pico lifecycle, flash trigger & negative-proof E2E harness (Custom + Factory UF2)
