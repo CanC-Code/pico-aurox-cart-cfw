@@ -1,0 +1,104 @@
+name: Publish GitHub Release (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag (e.g. v0.3.1)"
+        required: true
+        type: string
+      title:
+        description: "Release title"
+        required: false
+        default: ""
+        type: string
+      notes:
+        description: "Release notes (optional)"
+        required: false
+        default: "Custom RP2040 firmware and Shizuku-powered Android companion APK for the Auroxin N64xCart Dumper REV 2.1."
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download latest successful build artifacts
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const { owner, repo } = context.repo;
+
+            const workflows = await github.rest.actions.listRepoWorkflows({ owner, repo });
+            const buildWf = workflows.data.workflows.find(
+              w => w.name === 'Build RP2040 UF2 and Android APK'
+            );
+            if (!buildWf) throw new Error('Build RP2040 UF2 and Android APK workflow not found');
+
+            const runs = await github.rest.actions.listWorkflowRuns({
+              owner,
+              repo,
+              workflow_id: buildWf.id,
+              branch: 'main',
+              status: 'success',
+              per_page: 5,
+            });
+            if (!runs.data.workflow_runs.length) {
+              throw new Error('No successful build runs found on main');
+            }
+
+            const latest = runs.data.workflow_runs[0];
+            core.info(`Using build run #${latest.run_number} (${latest.id}) @ ${latest.head_sha}`);
+
+            const arts = await github.rest.actions.listWorkflowRunArtifacts({
+              owner,
+              repo,
+              run_id: latest.id,
+            });
+            const art = arts.data.artifacts.find(a => a.name === 'pico-aurox-cart-cfw-artifacts');
+            if (!art) throw new Error('pico-aurox-cart-cfw-artifacts not found');
+
+            const dl = await github.rest.actions.downloadArtifact({
+              owner,
+              repo,
+              artifact_id: art.id,
+              archive_format: 'zip',
+            });
+
+            const outDir = path.join(process.env.GITHUB_WORKSPACE, 'release-assets');
+            fs.mkdirSync(outDir, { recursive: true });
+            fs.writeFileSync(path.join(outDir, 'artifacts.zip'), Buffer.from(dl.data));
+
+      - name: Extract release assets
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/release-assets"
+          unzip -o artifacts.zip
+          rm -f artifacts.zip
+          ls -lh
+
+      - name: Create or update GitHub Release (Latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag_name }}
+          TITLE: ${{ inputs.title }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          REL_TITLE="${TITLE:-$TAG — Auroxin N64xCart Dumper REV 2.1 CFW}"
+          cd "$GITHUB_WORKSPACE/release-assets"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" * --clobber
+            gh release edit "$TAG" --title "$REL_TITLE" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" * \
+              --title "$REL_TITLE" \
+              --notes "$NOTES" \
+              --latest
+          fi
