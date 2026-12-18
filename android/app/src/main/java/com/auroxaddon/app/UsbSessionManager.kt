@@ -371,6 +371,11 @@ object UsbSessionManager {
     var seq = 100
     val rxBuf = ByteArray(maxChunk + 32)
     val payloadBuf = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+    val dumpStartNs = System.nanoTime()
+    var outTotalNs = 0L
+    var inTotalNs = 0L
+    var ioTotalNs = 0L
+    var chunkCount = 0L
 
     val claimRc = NativeUsbBridge.claimInterface(fd, VENDOR_INTERFACE_NUM)
     if (claimRc < 0) {
