@@ -318,6 +318,7 @@
         <a href="#setup">Setup Guide</a>
         <a href="#comparison">CFW vs Stock</a>
         <a href="#safety">Safety</a>
+        <a href="#credits">Credits &amp; License</a>
       </div>
     </div>
   </nav>
@@ -551,7 +552,70 @@
       </div>
     </section>
 
-    <footer>
+  
+    <section id="credits">
+      <h2>Upstream Sources, Credits &amp; Licensing</h2>
+      <p class="section-lead">
+        This project is an independent custom firmware and Android companion app built for the
+        <strong>N64xCart Dumper REV 2.1</strong> hardware layout. All original hardware, firmware,
+        and library authors retain their respective copyrights and license terms.
+      </p>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Hardware &amp; Upstream Firmware Origins</h3>
+          <ul>
+            <li>
+              <strong>Auroxin — N64xCart Dumper (v2.1):</strong>
+              <a href="https://github.com/Auroxin/N64xCart-Dumper" target="_blank" rel="noopener" style="color:#60a5fa;">github.com/Auroxin/N64xCart-Dumper</a>
+              — PCB layout, v2.1 schematic, production files, enclosure design, and stock firmware adaptations.
+            </li>
+            <li>
+              <strong>nopjne — DrmDmp64_mass:</strong>
+              <a href="https://github.com/nopjne/drmdmp64_mass" target="_blank" rel="noopener" style="color:#60a5fa;">github.com/nopjne/drmdmp64_mass</a>
+              — Original RP2040 N64 mass-storage firmware architecture (BSD-2-Clause notices retained in source headers).
+            </li>
+            <li>
+              <strong>khill25 — DreamDumper64:</strong>
+              <a href="https://github.com/khill25/Dreamdumper" target="_blank" rel="noopener" style="color:#60a5fa;">github.com/khill25/Dreamdumper</a>
+              — Original hardware design principles behind the dumper layout.
+            </li>
+            <li>
+              <strong>selunders — v1.1 EEPROM &amp; CIC Repair Research:</strong>
+              <a href="https://github.com/selunders/N64xCart-Dumper/tree/read_eeprom" target="_blank" rel="noopener" style="color:#60a5fa;">selunders/N64xCart-Dumper</a>
+              — Identified v1.1 CIC and EEPROM limitations and proposed the repair that informed v2.1.
+            </li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>SDKs, Libraries &amp; License Notice</h3>
+          <ul>
+            <li>
+              <strong>Raspberry Pi Pico SDK:</strong>
+              <a href="https://github.com/raspberrypi/pico-sdk" target="_blank" rel="noopener" style="color:#60a5fa;">github.com/raspberrypi/pico-sdk</a>
+              (RP2040 SDK ecosystem)
+            </li>
+            <li>
+              <strong>TinyUSB:</strong>
+              <a href="https://github.com/hathach/tinyusb" target="_blank" rel="noopener" style="color:#60a5fa;">github.com/hathach/tinyusb</a>
+              (USB Vendor Bulk &amp; device stack)
+            </li>
+            <li>
+              <strong>Shizuku &amp; Shizuku-API:</strong>
+              <a href="https://shizuku.rikka.app/" target="_blank" rel="noopener" style="color:#60a5fa;">shizuku.rikka.app</a> ·
+              <a href="https://github.com/RikkaApps/Shizuku-API" target="_blank" rel="noopener" style="color:#60a5fa;">github.com/RikkaApps/Shizuku-API</a>
+            </li>
+            <li>
+              <strong>License Boundary:</strong> Original Auroxin hardware designs, documentation, and project-specific
+              modifications are governed by the <em>N64xCart Dumper Non-Commercial License v1.0</em> (personal,
+              educational, and non-commercial use only without prior written permission). Upstream third-party
+              components remain under their own original licenses.
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  <footer>
       <p>
         Independent companion project — not an official Auroxin release.
         Retains upstream notices for Pico SDK, TinyUSB, and
