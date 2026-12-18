@@ -859,8 +859,7 @@ class MainActivity : AppCompatActivity() {
     val outFile = File(outDir, fileName)
     outFile.writeBytes(data)
     val digest = WriteGuardManager.sha256Hex(data)
-    File(outDir, shaFileName).writeText("$digest  $fileName
-")
+    File(outDir, shaFileName).writeText("$digest  $fileName\n")
     val isRom = ext.lowercase() in setOf("z64", "v64", "n64")
     val exportedLocation = UsbSessionManager.exportExistingFile(
       context = this,
@@ -1057,11 +1056,12 @@ class MainActivity : AppCompatActivity() {
               lastActionText = "ROM conversion failed: $msg"
               appendLog(lastActionText); updateBadgesAndTelemetry(); return@setOnClickListener
             }
-            val outFile = writeConvertedArtifactWithSha256(selectedRomLabel, ext, converted)
+            val outPair = writeConvertedArtifactWithSha256(selectedRomLabel, ext, converted)
             selectedRomBytesData = converted
-            selectedRomLabel = outFile?.name ?: "${selectedRomLabel.substringBeforeLast('.')}.$ext"
+            selectedRomLabel = outPair?.first?.name ?: "${selectedRomLabel.substringBeforeLast('.')}.$ext"
+            val exportPath = outPair?.second ?: selectedRomLabel
             txtSelectedRom.text = "ROM Image : $selectedRomLabel (${converted.size}B, ${detectRomFormatLabel(converted)})"
-            lastActionText = "$msg -> ${outFile?.name ?: selectedRomLabel} (.sha256 written)"
+            lastActionText = "$msg -> $exportPath (.sha256 written)"
             appendLog(lastActionText); updateBadgesAndTelemetry()
             populateBackupsAndConversionsTab(container, onSwitchToBackupWrite)
           }
@@ -1092,11 +1092,12 @@ class MainActivity : AppCompatActivity() {
               lastActionText = "Save conversion failed: $msg"
               appendLog(lastActionText); updateBadgesAndTelemetry(); return@setOnClickListener
             }
-            val outFile = writeConvertedArtifactWithSha256(selectedSaveLabel, ext, converted)
+            val outPair = writeConvertedArtifactWithSha256(selectedSaveLabel, ext, converted)
             selectedSaveBytesData = converted
-            selectedSaveLabel = outFile?.name ?: "${selectedSaveLabel.substringBeforeLast('.')}.$ext"
+            selectedSaveLabel = outPair?.first?.name ?: "${selectedSaveLabel.substringBeforeLast('.')}.$ext"
+            val exportPath = outPair?.second ?: selectedSaveLabel
             txtSelectedSave.text = "Save File : $selectedSaveLabel (${converted.size}B)"
-            lastActionText = "$msg -> ${outFile?.name ?: selectedSaveLabel} (.sha256 written)"
+            lastActionText = "$msg -> $exportPath (.sha256 written)"
             appendLog(lastActionText); updateBadgesAndTelemetry()
             populateBackupsAndConversionsTab(container, onSwitchToBackupWrite)
           }
