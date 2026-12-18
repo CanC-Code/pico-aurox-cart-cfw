@@ -266,7 +266,12 @@ class MainActivity : AppCompatActivity() {
         selectedRomBytesData = loaded.second
         val shaPrefix = WriteGuardManager.sha256Hex(loaded.second).take(10)
         val hdrInfo = describeRomHeader(loaded.second)
-        val meta = extractBigEndianTitleAndCode(loaded.second)
+        val dbMeta = N64CartDatabase.lookup(this@MainActivity, loaded.second)
+        val meta = if (dbMeta != null && dbMeta.matchSource in setOf("CRC1/CRC2", "CODE4+VER", "CODE4", "PREFIX3")) {
+          "${dbMeta.displayTitle} [${dbMeta.code4.ifEmpty { "----" }} | ${dbMeta.matchSource}]"
+        } else {
+          extractBigEndianTitleAndCode(loaded.second) ?: dbMeta?.displayTitle
+        }
         val media = decodeMediaAndClock(loaded.second)
         val region = decodeN64Region(loaded.second)
         val cic = detectCicFromBootcode(loaded.second)
@@ -669,7 +674,7 @@ class MainActivity : AppCompatActivity() {
 
   private fun decodeMediaAndClock(bytes: ByteArray): String? {
     val hdr = toBigEndianPrefix(bytes, 0x40) ?: return null
-    val mediaChar = (hdr[0x39].toInt() and 0xFF).toChar()
+    val mediaChar = (hdr[0x3B].toInt() and 0xFF).toChar()
     val media = when (mediaChar) {
       'N' -> "CART"
       'D' -> "64DD"
@@ -1750,21 +1755,72 @@ class MainActivity : AppCompatActivity() {
             romOff += chunk
           }
 
-          if (romOk) {
+          var dbLookup: CartLookupResult? = null
+          if (romOff >= 0x40) {
+            val dbRes = N64CartDatabase.lookup(this@MainActivity, romBuf)
+            dbLookup = dbRes
             val beHdr = toBigEndianPrefix(romBuf, 0x40)
             if (beHdr != null) {
               val rawTitle = String(beHdr, 0x20, 20, Charsets.ISO_8859_1).trim()
-              val rawCode = String(beHdr, 0x3B, 4, Charsets.ISO_8859_1).trim()
+              val safeRawCode = String(beHdr, 0x3B, 4, Charsets.ISO_8859_1).filter { it.code in 0x21..0x7E }
+              val cleanCode = dbRes?.code4?.ifEmpty { safeRawCode } ?: safeRawCode
               val reg = decodeN64Region(romBuf) ?: "UNK"
-              cartCodeAndRegion = "${if (rawCode.isNotEmpty()) rawCode else "----"} · $reg"
-              cartGameTitle = resolveCanonicalGameTitle(rawCode, rawTitle, reg)
-              cartCicLabel = detectCicFromBootcode(romBuf) ?: "CIC-UNK"
+              cartCodeAndRegion = "${if (cleanCode.isNotEmpty()) cleanCode else "----"} · $reg"
+              val dbMatched = dbRes != null && dbRes.matchSource in setOf("CRC1/CRC2", "CODE4+VER", "CODE4", "PREFIX3")
+              val builtIn = resolveCanonicalGameTitle(cleanCode, rawTitle, reg)
+              val (resolvedTitle, matchTag) = when {
+                dbMatched -> dbRes!!.displayTitle to dbRes.matchSource
+                dbRes?.matchSource == "HEADER_SJIS" -> dbRes.displayTitle to "HEADER_SJIS"
+                !builtIn.startsWith("Unknown N64 Game") -> builtIn to "BUILTIN"
+                else -> (dbRes?.displayTitle ?: builtIn) to (dbRes?.matchSource ?: "FALLBACK")
+              }
+              cartGameTitle = resolvedTitle
+              cartCicLabel = if (romOk) (detectCicFromBootcode(romBuf) ?: "CIC-UNK") else "CIC-PARTIAL (${romOff}B)"
               cartHeaderChecksums = formatHeaderChecksums(romBuf) ?: ""
+              val logLine = "ID [$matchTag] code=$cleanCode crc=${dbRes?.crcPair ?: "?"} read=${romOff}B -> $cartGameTitle"
+              runOnUiThread { appendLog(logLine) }
+            } else {
+              val w0Hex = (0 until 4).joinToString("") { "%02X".format(romBuf[it].toInt() and 0xFF) }
+              cartCodeAndRegion = "HDR-ERR"
+              cartGameTitle = "Unrecognized Header Format"
+              cartCicLabel = "CIC-UNK"
+              cartHeaderChecksums = ""
+              val logLine = "Header format unrecognized (read ${romOff}B, first4=0x$w0Hex)"
+              runOnUiThread { appendLog(logLine) }
             }
+          } else {
+            cartCodeAndRegion = "READ-ERR"
+            cartGameTitle = "Header Read Failed (${romOff}B)"
+            cartCicLabel = "CIC-UNK"
+            cartHeaderChecksums = ""
+            val logLine = "Header read short: got ${romOff}B of 4096B"
+            runOnUiThread { appendLog(logLine) }
           }
 
           val code4 = cartCodeAndRegion.substringBefore(" ·").trim()
-          val profile = resolveCartProfile(code4, saveHint, hwDetectedRomBytes)
+          val baseProfile = resolveCartProfile(code4, saveHint, hwDetectedRomBytes)
+          val dbSaveSpec = when (dbLookup?.saveTypeCode) {
+            1 -> SaveSpec(region = 2, bytes = 512L, ext = "eep", label = "EEPROM 4K")
+            2 -> SaveSpec(region = 2, bytes = 2048L, ext = "eep", label = "EEPROM 16K")
+            3 -> SaveSpec(region = 1, bytes = 32L * 1024L, ext = "sra", label = "SRAM 32KB")
+            4 -> SaveSpec(region = 3, bytes = 128L * 1024L, ext = "fla", label = "FlashRAM 128KB")
+            5 -> SaveSpec(region = 1, bytes = 0L, ext = "sra", label = "No On-Cart Save (Ctrl Pak)")
+            else -> null
+          }
+          val profile = CartProfile(
+            romBytes = when {
+              (dbLookup?.romBytes ?: 0L) > 0L && dbLookup?.matchSource == "CRC1/CRC2" -> dbLookup!!.romBytes
+              hwDetectedRomBytes > 0L -> hwDetectedRomBytes
+              (dbLookup?.romBytes ?: 0L) > 0L -> dbLookup!!.romBytes
+              else -> baseProfile.romBytes
+            },
+            saveSpec = when {
+              dbLookup?.matchSource == "CRC1/CRC2" && dbSaveSpec != null && saveHint == 3 && dbLookup?.saveTypeCode != 3 -> dbSaveSpec
+              saveHint in 1..4 -> baseProfile.saveSpec
+              dbSaveSpec != null -> dbSaveSpec
+              else -> baseProfile.saveSpec
+            }
+          )
           detectedSaveSpec = profile.saveSpec
           if (profile.romBytes > 0L) {
             selectedRomBytes = profile.romBytes
@@ -2248,7 +2304,7 @@ class MainActivity : AppCompatActivity() {
           .replace(Regex("""\s+"""), " ")
           .trim()
         if (cleaned.isEmpty()) {
-          "Unknown N64 Game"
+          if (gameCode4.isNotBlank()) "Unknown N64 Game [$gameCode4]" else "Unknown N64 Game"
         } else {
           cleaned.lowercase(Locale.US).split(" ").joinToString(" ") { word ->
             word.replaceFirstChar { ch -> ch.titlecase(Locale.US) }
