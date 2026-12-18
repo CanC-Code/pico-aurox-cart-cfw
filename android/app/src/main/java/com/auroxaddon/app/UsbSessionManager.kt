@@ -206,33 +206,13 @@ object UsbSessionManager {
 
   fun openDeviceFd(
     context: Context,
-    service: IUsbBridgeService?,
     node: DiscoveredUsbNode
   ): UsbFdSession? {
-    // For RP2040 BOOTSEL (MSC), prefer UsbManager so system_server detaches kernel usb-storage (-EBUSY fix)
-    if (node.isRp2040Bootloader) {
-      openViaUsbManager(context, node)?.let { return it }
-      return null
-    }
-
-    val path = node.devfsPath
-    if (path != null) {
-      val shizukuPfd = try {
-        service?.openUsbDevice(path)
-      } catch (_: Throwable) {
-        null
-      }
-      if (shizukuPfd != null) {
-        return UsbFdSession(pfd = shizukuPfd, connection = null)
-      }
-    }
-
     return openViaUsbManager(context, node)
   }
 
   fun flashBootselTarget(
     context: Context,
-    service: IUsbBridgeService?,
     node: DiscoveredUsbNode,
     target: FirmwareTarget
   ): Result<Int> {
@@ -246,7 +226,7 @@ object UsbSessionManager {
     if (valid.isFailure) {
       return valid
     }
-    val session = openDeviceFd(context, service, node)
+    val session = openDeviceFd(context, node)
       ?: return Result.failure(IllegalStateException("Could not open BOOTSEL USB FD (Shizuku or UsbManager)"))
     return session.use {
       val rc = NativeUsbBridge.flashBootselUf2(

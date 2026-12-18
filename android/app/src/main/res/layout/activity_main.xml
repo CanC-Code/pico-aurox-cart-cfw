@@ -90,7 +90,7 @@
         android:maxLines="1"
         android:paddingHorizontal="8dp"
         android:paddingVertical="9dp"
-        android:text="SHIZUKU: CHECKING"
+        android:text="USB: CHECKING"
         android:textColor="@color/status_warn_fg"
         android:textSize="12sp"
         android:textStyle="bold" />

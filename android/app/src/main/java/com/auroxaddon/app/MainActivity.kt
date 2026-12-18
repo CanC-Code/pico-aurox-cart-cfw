@@ -3,17 +3,13 @@ package com.auroxaddon.app
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.ServiceConnection
-import android.content.pm.PackageManager
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.IBinder
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
@@ -46,7 +42,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import rikka.shizuku.Shizuku
 
 class MainActivity : AppCompatActivity() {
 
@@ -87,11 +82,8 @@ class MainActivity : AppCompatActivity() {
   private lateinit var txtOutputFolder: TextView
   private lateinit var txtEventLog: TextView
   private lateinit var spinnerRomSize: Spinner
-
-  private var bridgeService: IUsbBridgeService? = null
   private var selectedRomBytes: Long = romSizeOptions.first().bytes
   private var hwDetectedRomBytes: Long = 0L
-  private var shizukuBound: Boolean = false
   private var weArmed: Boolean = false
   private var cartIdentified: Boolean = false
   private var headerCrc32: Int = 0
@@ -132,66 +124,6 @@ class MainActivity : AppCompatActivity() {
   private val logLines = ArrayDeque<String>()
   private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
-  private val userServiceArgs = Shizuku.UserServiceArgs(
-    ComponentName(
-      "com.auroxaddon.app",
-      UsbBridgeService::class.java.name
-    )
-  )
-    .daemon(false)
-    .processNameSuffix("usb_bridge")
-    .debuggable(BuildConfig.DEBUG)
-    .version(1)
-
-  private val serviceConnection = object : ServiceConnection {
-    override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-      bindingInFlight = false
-      bridgeService = IUsbBridgeService.Stub.asInterface(binder)
-      lastActionText = "Shizuku UsbBridgeService connected"
-      appendLog(lastActionText)
-      refreshSaveHistorySummary()
-      updateBadgesAndTelemetry()
-      fetchFullCartridgeDetails(silentIfNoDevice = true)
-    }
-
-    override fun onServiceDisconnected(name: ComponentName?) {
-      bindingInFlight = false
-      bridgeService = null
-      weArmed = false
-      twoStepConfirmed = false
-      lastActionText = "Shizuku UsbBridgeService disconnected"
-      appendLog(lastActionText)
-      updateBadgesAndTelemetry()
-    }
-  }
-
-  private val shizukuBinderReceivedListener = Shizuku.OnBinderReceivedListener {
-    runOnUiThread {
-      appendLog("Shizuku binder received; checking permission")
-      checkAndRequestShizuku()
-    }
-  }
-
-  private val shizukuBinderDeadListener = Shizuku.OnBinderDeadListener {
-    runOnUiThread {
-      shizukuBound = false
-      bridgeService = null
-      appendLog("Shizuku binder disconnected")
-      updateBadgesAndTelemetry()
-    }
-  }
-
-  private val shizukuPermissionResultListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
-    runOnUiThread {
-      shizukuBound = (grantResult == PackageManager.PERMISSION_GRANTED)
-      if (shizukuBound) {
-        tryBindUserService()
-      }
-      appendLog(if (shizukuBound) "Shizuku permission granted" else "Shizuku permission denied")
-      updateBadgesAndTelemetry()
-    }
-  }
-
   companion object {
     private const val ACTION_USB_PERMISSION = "com.auroxaddon.app.USB_PERMISSION"
   }
@@ -202,7 +134,7 @@ class MainActivity : AppCompatActivity() {
     node: DiscoveredUsbNode,
     onGrantedRetry: (() -> Unit)? = null
   ): UsbFdSession? {
-    val existing = UsbSessionManager.openDeviceFd(this, bridgeService, node)
+    val existing = UsbSessionManager.openDeviceFd(this, node)
     if (existing != null) return existing
 
     if (onGrantedRetry != null) {
@@ -214,7 +146,7 @@ class MainActivity : AppCompatActivity() {
       action = ACTION_USB_PERMISSION
     )
     if (alreadyGranted) {
-      return UsbSessionManager.openDeviceFd(this, bridgeService, node)
+      return UsbSessionManager.openDeviceFd(this, node)
     }
     lastActionText = "Waiting for Android USB permission for ${node.deviceName}..."
     appendLog(lastActionText)
@@ -408,10 +340,6 @@ class MainActivity : AppCompatActivity() {
     setupButtons()
     setupMainTabs()
 
-    Shizuku.addBinderReceivedListenerSticky(shizukuBinderReceivedListener)
-    Shizuku.addBinderDeadListener(shizukuBinderDeadListener)
-    Shizuku.addRequestPermissionResultListener(shizukuPermissionResultListener)
-
     val filter = IntentFilter().apply {
       addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
       addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
@@ -431,14 +359,7 @@ class MainActivity : AppCompatActivity() {
 
   override fun onDestroy() {
     activeJob?.cancel()
-    Shizuku.removeBinderReceivedListener(shizukuBinderReceivedListener)
-    Shizuku.removeBinderDeadListener(shizukuBinderDeadListener)
-    Shizuku.removeRequestPermissionResultListener(shizukuPermissionResultListener)
     runCatching { unregisterReceiver(usbHotPlugReceiver) }
-    if (bridgeService != null) {
-      runCatching { Shizuku.unbindUserService(userServiceArgs, serviceConnection, true) }
-      bridgeService = null
-    }
     super.onDestroy()
   }
 
@@ -491,7 +412,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     findViewById<MaterialButton>(R.id.btnRefresh).setOnClickListener {
-      checkAndRequestShizuku()
       refreshSaveHistorySummary()
       lastActionText = "Scanning USB reader & cartridge..."
       appendLog(lastActionText)
@@ -1642,8 +1562,7 @@ class MainActivity : AppCompatActivity() {
       val res = withContext(Dispatchers.IO) {
         UsbSessionManager.flashBootselTarget(
           context = this@MainActivity,
-          service = bridgeService,
-          node = bootselNode,
+                    node = bootselNode,
           target = target
         )
       }
@@ -1659,33 +1578,6 @@ class MainActivity : AppCompatActivity() {
   }
 
   private var bindingInFlight = false
-
-  private fun tryBindUserService() {
-    if (bindingInFlight || bridgeService != null) return
-    bindingInFlight = true
-    runCatching {
-      Shizuku.bindUserService(userServiceArgs, serviceConnection)
-    }.onFailure { bindingInFlight = false }
-  }
-
-  private fun checkAndRequestShizuku() {
-    val binderReady = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
-    if (!binderReady) {
-      shizukuBound = false
-      updateBadgesAndTelemetry()
-      return
-    }
-    val granted = runCatching {
-      Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-    }.getOrDefault(false)
-    if (granted) {
-      shizukuBound = true
-      tryBindUserService()
-      updateBadgesAndTelemetry()
-    } else {
-      runCatching { Shizuku.requestPermission(1001) }
-    }
-  }
 
   private fun refreshSaveHistorySummary() {
     val entries = mutableListOf<Pair<Long, String>>()
@@ -1921,12 +1813,16 @@ class MainActivity : AppCompatActivity() {
   }
 
   private fun updateBadgesAndTelemetry() {
-    if (shizukuBound) {
-      badgeShizuku.text = "SHIZUKU: BOUND"
+    if (vendorCount > 0) {
+      badgeShizuku.text = "USB: CFW CONNECTED"
       badgeShizuku.setTextColor(getColor(R.color.status_ok_fg))
       badgeShizuku.setBackgroundResource(R.drawable.bg_pill_ok)
+    } else if (bootselCount > 0) {
+      badgeShizuku.text = "USB: BOOTSEL"
+      badgeShizuku.setTextColor(getColor(R.color.status_warn_fg))
+      badgeShizuku.setBackgroundResource(R.drawable.bg_pill_warn)
     } else {
-      badgeShizuku.text = "SHIZUKU: UNBOUND"
+      badgeShizuku.text = "USB: NO READER"
       badgeShizuku.setTextColor(getColor(R.color.status_warn_fg))
       badgeShizuku.setBackgroundResource(R.drawable.bg_pill_warn)
     }
