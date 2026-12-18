@@ -502,6 +502,17 @@ object UsbSessionManager {
     return "$rootLabel/$subPrefix$fileName"
   }
 
+  fun exportExistingFile(
+    context: Context,
+    sourceFile: File,
+    fileName: String,
+    shaFileName: String,
+    shaHex: String,
+    isRom: Boolean
+  ): String {
+    return exportFileToDestination(context, sourceFile, fileName, shaFileName, shaHex, isRom)
+  }
+
   private fun exportFileToDestination(
     context: Context,
     sourceFile: File,

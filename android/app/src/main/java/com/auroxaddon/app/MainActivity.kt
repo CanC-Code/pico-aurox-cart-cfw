@@ -844,20 +844,33 @@ class MainActivity : AppCompatActivity() {
     return Pair(out, mode)
   }
 
-  private fun writeConvertedArtifactWithSha256(baseName: String, ext: String, data: ByteArray): File? {
+  private fun cleanBaseName(raw: String): String {
+    val afterSlash = raw.substringAfterLast('/').substringAfterLast(':')
+    val noExt = afterSlash.substringBeforeLast('.')
+    return noExt.replace(Regex("[^A-Za-z0-9. ()_-]"), "_").trim().ifEmpty { "converted_file" }
+  }
+
+  private fun writeConvertedArtifactWithSha256(baseName: String, ext: String, data: ByteArray): Pair<File, String>? {
     val outDir = File(filesDir, "converted_backups")
     if (!outDir.exists() && !outDir.mkdirs()) return null
-    val stem = baseName
-      .substringBeforeLast('.')
-      .replace(Regex("_converted$"), "")
-      .replace(Regex("[^A-Za-z0-9() _.-]"), "_")
-      .trim()
-      .ifEmpty { "n64_dump" }
-    val outFile = File(outDir, "$stem.$ext")
+    val safeBase = cleanBaseName(baseName)
+    val fileName = "${safeBase}.${ext.lowercase()}"
+    val shaFileName = "${fileName}.sha256"
+    val outFile = File(outDir, fileName)
     outFile.writeBytes(data)
     val digest = WriteGuardManager.sha256Hex(data)
-    File(outFile.absolutePath + ".sha256").writeText("$digest  ${outFile.name}\n")
-    return outFile
+    File(outDir, shaFileName).writeText("$digest  $fileName
+")
+    val isRom = ext.lowercase() in setOf("z64", "v64", "n64")
+    val exportedLocation = UsbSessionManager.exportExistingFile(
+      context = this,
+      sourceFile = outFile,
+      fileName = fileName,
+      shaFileName = shaFileName,
+      shaHex = digest,
+      isRom = isRom
+    )
+    return Pair(outFile, exportedLocation)
   }
 
   private fun collectBackupFiles(): List<File> {
