@@ -138,9 +138,7 @@ class MainActivity : AppCompatActivity() {
     val existing = UsbSessionManager.openDeviceFd(this, node)
     if (existing != null) return existing
 
-    if (onGrantedRetry != null) {
-      pendingUsbRetryAction = onGrantedRetry
-    }
+    pendingUsbRetryAction = onGrantedRetry
     val alreadyGranted = UsbSessionManager.requestAndroidUsbPermission(
       context = this,
       node = node,

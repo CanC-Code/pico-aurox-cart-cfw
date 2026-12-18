@@ -586,6 +586,11 @@ void bus_n64_probe_cart_state(uint8_t *out_cart_state,
     s_bus_cache.save_type_hint = N64P_SAVE_NONE;
     s_bus_cache.last_header_word0 = 0u;
     s_bus_cache.last_header_crc32 = 0u;
+    s_bus_cache.cfi_present = 0u;
+    memset(s_bus_cache.cfi_id_bytes, 0, sizeof(s_bus_cache.cfi_id_bytes));
+    s_bus_cache.capacity_bytes = 0u;
+    s_bus_cache.erase_block_bytes = 0u;
+    s_bus_cache.write_buf_bytes = 0u;
   }
 
   if (out_cart_state != NULL) {

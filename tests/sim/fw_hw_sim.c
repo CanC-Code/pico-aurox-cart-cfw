@@ -292,6 +292,8 @@ uint32_t gpio_get_all(void) {
       uint32_t off = s_latched_addr - 0x10000000u;
       uint16_t word_be = (uint16_t)(((uint16_t)s_sim_rom[off] << 8) | (uint16_t)s_sim_rom[off + 1u]);
       pins |= (uint32_t)word_be;
+    } else if (s_sim_save_mode == 4u && s_latched_addr >= 0x08000000u && s_latched_addr < 0x08010000u) {
+      pins |= 0xFFFFu;
     } else if (s_sim_save_mode == 3u && s_latched_addr >= 0x08000000u && (s_latched_addr - 0x08000000u + 1u) < sizeof(s_sim_flashram)) {
       if (s_flashram_mode == 0xE1000000u) {
         uint32_t st = 0x11118001u;
@@ -615,5 +617,28 @@ int main(void) {
   assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
   assert(memcmp(rsp + sizeof(n64p_pkt_hdr_t) + 1u, fl_page, 128u) == 0);
   printf("[fw-sim] 10/10 1-Mbit FlashRAM (0x08010000) auto-detect, read & 128B page write verified.\n");
+
+  /* 11. Floating-bus / open-bus 0x08000000 -> N64P_SAVE_NONE (no false SRAM detection) */
+  s_sim_save_mode = 4u;
+  rlen = exchange_frame(&st, 5720u, CMD_VERIFY_ORIGINAL, 22u, NULL, 0u, rsp, sizeof(rsp));
+  assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_OK);
+  memcpy(&vrsp, rsp + sizeof(n64p_pkt_hdr_t) + 1u, sizeof(vrsp));
+  assert((vrsp.save_type_hint & 0x0Fu) == N64P_SAVE_NONE);
+  printf("[fw-sim] 11/12 Floating-bus 0x08000000 rejected as N64P_SAVE_NONE verified.\n");
+
+  /* 12. Cart removal clears stale CFI cache metadata */
+  s_cart_present = false;
+  s_cart_is_writable_flash = false;
+  uint8_t probed_state = CART_STATE_IDENTIFIED;
+  bus_n64_probe_cart_state(&probed_state, NULL, NULL);
+  assert(probed_state == CART_STATE_NONE);
+  rlen = exchange_frame(&st, 5730u, CMD_PROBE_FLASH, 23u, NULL, 0u, rsp, sizeof(rsp));
+  assert(rsp[sizeof(n64p_pkt_hdr_t)] == STATUS_ERR_NO_CART);
+  memcpy(&frsp, rsp + sizeof(n64p_pkt_hdr_t) + 1u, sizeof(frsp));
+  assert(frsp.cfi_present == 0u);
+  assert(frsp.capacity_bytes == 0u);
+  assert(frsp.erase_block_bytes == 0u);
+  assert(frsp.write_buf_bytes == 0u);
+  printf("[fw-sim] 12/12 Stale CFI cache cleared on cart removal verified.\n");
   return 0;
 }
