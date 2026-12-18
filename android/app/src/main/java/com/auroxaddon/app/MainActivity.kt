@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
     RomSizeOption("64 MB (512 Mbit)", 64L * 1024L * 1024L)
   )
 
-  private lateinit var badgeShizuku: TextView
+  private lateinit var badgeUsbStatus: TextView
   private lateinit var badgeWriteLock: TextView
   private lateinit var cardProgress: MaterialCardView
   private lateinit var panelFirmwareSettings: MaterialCardView
@@ -313,7 +313,7 @@ class MainActivity : AppCompatActivity() {
       }
     }
 
-    badgeShizuku = findViewById(R.id.badgeShizuku)
+    badgeUsbStatus = findViewById(R.id.badgeUsbStatus)
     badgeWriteLock = findViewById(R.id.badgeWriteLock)
     cardProgress = findViewById(R.id.cardProgress)
     panelFirmwareSettings = findViewById(R.id.panelFirmwareSettings)
@@ -1906,17 +1906,17 @@ class MainActivity : AppCompatActivity() {
     val earlyBootselCount = earlyNodes.count { it.isRp2040Bootloader }
     val earlyVendorCount = earlyNodes.count { !it.isRp2040Bootloader }
     if (earlyVendorCount > 0) {
-      badgeShizuku.text = "USB: CFW CONNECTED"
-      badgeShizuku.setTextColor(getColor(R.color.status_ok_fg))
-      badgeShizuku.setBackgroundResource(R.drawable.bg_pill_ok)
+      badgeUsbStatus.text = "USB: CFW CONNECTED"
+      badgeUsbStatus.setTextColor(getColor(R.color.status_ok_fg))
+      badgeUsbStatus.setBackgroundResource(R.drawable.bg_pill_ok)
     } else if (earlyBootselCount > 0) {
-      badgeShizuku.text = "USB: BOOTSEL"
-      badgeShizuku.setTextColor(getColor(R.color.status_warn_fg))
-      badgeShizuku.setBackgroundResource(R.drawable.bg_pill_warn)
+      badgeUsbStatus.text = "USB: BOOTSEL"
+      badgeUsbStatus.setTextColor(getColor(R.color.status_warn_fg))
+      badgeUsbStatus.setBackgroundResource(R.drawable.bg_pill_warn)
     } else {
-      badgeShizuku.text = "USB: NO READER"
-      badgeShizuku.setTextColor(getColor(R.color.status_warn_fg))
-      badgeShizuku.setBackgroundResource(R.drawable.bg_pill_warn)
+      badgeUsbStatus.text = "USB: NO READER"
+      badgeUsbStatus.setTextColor(getColor(R.color.status_warn_fg))
+      badgeUsbStatus.setBackgroundResource(R.drawable.bg_pill_warn)
     }
 
     if (weArmed) {
