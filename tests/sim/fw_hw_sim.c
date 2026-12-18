@@ -214,6 +214,9 @@ void gpio_put(unsigned int gpio, bool value) {
       s_latched_addr = (((uint32_t)s_latched_hi) << 16) | (uint32_t)ad;
     } else if (gpio == 19u) {
       s_rd_low = !value;
+      if (prev == 0u && value && s_latched_addr >= 0x10000000u && s_latched_addr < 0xFFFFFFFEu) {
+        s_latched_addr += 2u;
+      }
     }
   }
 }

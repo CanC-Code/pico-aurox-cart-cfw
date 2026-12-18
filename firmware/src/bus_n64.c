@@ -815,36 +815,49 @@ uint8_t bus_n64_read_range(uint8_t region, uint32_t offset,
   ensure_ad_pins_init();
 
   uint32_t cur_hi = 0xFFFFFFFFu;
+  bool is_rom = (region == N64P_REGION_ROM);
+  uint32_t sys_hz = clock_get_hz(clk_sys);
+  uint32_t cpu_us = (sys_hz >= 1000000u) ? (sys_hz / 1000000u) : 125u;
+  uint32_t rd_low_cycles = (cpu_us / 2u > 0u) ? (cpu_us / 2u) : 1u;   /* ~500 ns */
+  uint32_t rd_high_cycles = (cpu_us / 4u > 0u) ? (cpu_us / 4u) : 1u;  /* ~250 ns */
   uint16_t i = 0u;
   if ((base & 1u) != 0u) {
     uint16_t word = read_word16_at(base - 1u, remap);
     dst[0] = (uint8_t)(word & 0xFFu);
     i = 1u;
   }
+  bool need_latch = true;
   while (i < len) {
     uint32_t addr = base + i;
-    uint32_t hi = addr >> 16;
-    if (hi != cur_hi) {
-      gpio_put(aleh_pin, true);
-      gpio_put(alel_pin, true);
-      set_ad_bus_output((uint16_t)hi);
-      busy_wait_us_32(1u);
-      gpio_put(aleh_pin, false);
-      busy_wait_us_32(1u);
-      cur_hi = hi;
-    } else {
-      gpio_put(alel_pin, true);
+    bool burst_boundary = ((addr & 0x1FFu) == 0u);
+    if (!is_rom || need_latch || burst_boundary) {
+      uint32_t hi = addr >> 16;
+      if (hi != cur_hi) {
+        gpio_put(aleh_pin, true);
+        gpio_put(alel_pin, true);
+        set_ad_bus_output((uint16_t)hi);
+        busy_wait_at_least_cycles(cpu_us);
+        gpio_put(aleh_pin, false);
+        busy_wait_at_least_cycles(cpu_us);
+        cur_hi = hi;
+      } else {
+        gpio_put(alel_pin, true);
+      }
+      set_ad_bus_output((uint16_t)(addr & 0xFFFFu));
+      busy_wait_at_least_cycles(cpu_us);
+      gpio_put(alel_pin, false);
+      set_ad_bus_input();
+      busy_wait_at_least_cycles(rd_high_cycles);
+      need_latch = false;
     }
-    set_ad_bus_output((uint16_t)(addr & 0xFFFFu));
-    busy_wait_us_32(1u);
-    gpio_put(alel_pin, false);
-    set_ad_bus_input();
-    busy_wait_us_32(1u);
 
     gpio_put(N64_RD_GPIO, false);
-    busy_wait_us_32(1u);
+    busy_wait_at_least_cycles(is_rom ? rd_low_cycles : cpu_us);
     uint16_t word = (uint16_t)(gpio_get_all() & 0xFFFFu);
     gpio_put(N64_RD_GPIO, true);
+    if (is_rom) {
+      busy_wait_at_least_cycles(rd_high_cycles);
+    }
 
     dst[i] = (uint8_t)(word >> 8);
     if ((uint16_t)(i + 1u) < len) {

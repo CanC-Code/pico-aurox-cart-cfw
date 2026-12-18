@@ -13,6 +13,7 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import android.provider.MediaStore
 import java.io.File
 import java.io.OutputStream
@@ -249,6 +250,11 @@ object UsbSessionManager {
     rxCapacity: Int = 256
   ): ByteArray? {
     val frame = NativeUsbBridge.buildPacket(cmd = cmd, seq = seq, payload = payload) ?: return null
+    val dumpStartNs = System.nanoTime()
+    var outTotalNs = 0L
+    var inTotalNs = 0L
+    var ioTotalNs = 0L
+    var chunkCount = 0L
     val claimRc = NativeUsbBridge.claimInterface(fd, VENDOR_INTERFACE_NUM)
     if (claimRc < 0) {
       return null
@@ -396,6 +402,7 @@ object UsbSessionManager {
             return Result.failure(IllegalStateException("Failed to build CMD_READ_RANGE packet"))
           }
 
+          val tOut0 = System.nanoTime()
           val written = NativeUsbBridge.bulkTransfer(
             fd = fd,
             endpoint = NativeUsbBridge.EP_VENDOR_OUT,
@@ -403,11 +410,13 @@ object UsbSessionManager {
             length = frame.size,
             timeoutMs = 1500
           )
+          outTotalNs += (System.nanoTime() - tOut0)
           if (written != frame.size) {
             internalFile.delete()
             return Result.failure(IllegalStateException("USB write timeout at offset 0x${offset.toString(16)}"))
           }
 
+          val tIn0 = System.nanoTime()
           val read = NativeUsbBridge.bulkTransfer(
             fd = fd,
             endpoint = NativeUsbBridge.EP_VENDOR_IN,
@@ -415,6 +424,7 @@ object UsbSessionManager {
             length = rxBuf.size,
             timeoutMs = 1500
           )
+          inTotalNs += (System.nanoTime() - tIn0)
           if (read >= 17) {
             val status = rxBuf[16].toInt() and 0xFF
             if (status != 0) {
@@ -434,8 +444,11 @@ object UsbSessionManager {
             internalFile.delete()
             return Result.failure(IllegalStateException("USB read timeout/short ($read B) at offset 0x${offset.toString(16)}"))
           }
+          val tIo0 = System.nanoTime()
           out.write(rxBuf, 17, chunk)
           digest.update(rxBuf, 17, chunk)
+          ioTotalNs += (System.nanoTime() - tIo0)
+          chunkCount++
           offset += chunk.toLong()
           if (offset % (16L * 1024L) == 0L || offset == totalBytes) {
             onProgress(offset, totalBytes)
@@ -457,7 +470,16 @@ object UsbSessionManager {
       sha256Hex = shaHex
     )
 
-    val locationLabel = exportFileToDestination(context, internalFile, exportFileName, shaFileName, shaHex, isRom = (region == 0))
+    val elapsedMs = maxOf(1L, (System.nanoTime() - dumpStartNs) / 1_000_000L)
+    val kbPerSec = (totalBytes * 1000L) / (elapsedMs * 1024L)
+    val nChunks = maxOf(1L, chunkCount)
+    val outAvg = String.format(Locale.US, "%.2f", outTotalNs / 1e6 / nChunks)
+    val inAvg = String.format(Locale.US, "%.2f", inTotalNs / 1e6 / nChunks)
+    val ioAvg = String.format(Locale.US, "%.2f", ioTotalNs / 1e6 / nChunks)
+    val statsSummary = "${elapsedMs / 1000L}.${(elapsedMs % 1000L).toString().padStart(3, '0')}s @ ${kbPerSec}KB/s | ${nChunks}c out=${outAvg}ms in=${inAvg}ms io=${ioAvg}ms"
+    Log.i("PicoAuroxSpeed", "dump $exportFileName: $statsSummary")
+    val baseLocation = exportFileToDestination(context, internalFile, exportFileName, shaFileName, shaHex, isRom = (region == 0))
+    val locationLabel = if (region == 0 && totalBytes >= 65536L) "$baseLocation [$statsSummary]" else baseLocation
     return Result.success(
       DumpExportResult(
         fileName = exportFileName,

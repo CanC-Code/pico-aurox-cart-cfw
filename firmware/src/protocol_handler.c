@@ -12,18 +12,29 @@
 
 static uint8_t s_rx_buf[PROTO_RX_CAP];
 static size_t  s_rx_len = 0u;
+static uint8_t s_tx_buf[PROTO_TX_CAP];
+
+static uint32_t s_crc32_table[256];
+static bool s_crc32_ready = false;
+
+static void crc32_init_table(void) {
+  for (uint32_t i = 0u; i < 256u; i++) {
+    uint32_t c = i;
+    for (uint8_t bit = 0u; bit < 8u; bit++) {
+      c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
+    }
+    s_crc32_table[i] = c;
+  }
+  s_crc32_ready = true;
+}
 
 static uint32_t crc32_calc(const uint8_t *data, size_t len) {
+  if (!s_crc32_ready) {
+    crc32_init_table();
+  }
   uint32_t crc = 0xFFFFFFFFu;
   for (size_t i = 0u; i < len; i++) {
-    crc ^= (uint32_t)data[i];
-    for (uint8_t bit = 0u; bit < 8u; bit++) {
-      if (crc & 1u) {
-        crc = (crc >> 1) ^ 0xEDB88320u;
-      } else {
-        crc >>= 1;
-      }
-    }
+    crc = s_crc32_table[(crc ^ (uint32_t)data[i]) & 0xFFu] ^ (crc >> 8);
   }
   return crc ^ 0xFFFFFFFFu;
 }
@@ -51,10 +62,9 @@ static void send_response(uint8_t cmd, uint16_t seq, uint8_t status,
     return;
   }
 
-  uint8_t rsp[PROTO_TX_CAP];
   size_t total_payload = 1u + (size_t)payload_len;
   size_t frame_len = sizeof(n64p_pkt_hdr_t) + total_payload;
-  if (frame_len > sizeof(rsp)) {
+  if (frame_len > sizeof(s_tx_buf)) {
     return;
   }
 
@@ -66,20 +76,22 @@ static void send_response(uint8_t cmd, uint16_t seq, uint8_t status,
   hdr.payload_len = (uint32_t)total_payload;
   hdr.crc32 = 0u;
 
-  memcpy(rsp, &hdr, sizeof(hdr));
-  rsp[sizeof(hdr)] = status;
-  if (payload != NULL && payload_len > 0u) {
-    memcpy(&rsp[sizeof(hdr) + 1u], payload, payload_len);
+  memcpy(s_tx_buf, &hdr, sizeof(hdr));
+  s_tx_buf[sizeof(hdr)] = status;
+  if (payload != NULL && payload_len > 0u &&
+      (const uint8_t *)payload != &s_tx_buf[sizeof(hdr) + 1u]) {
+    memcpy(&s_tx_buf[sizeof(hdr) + 1u], payload, payload_len);
   }
 
-  uint32_t c = crc32_calc(&rsp[sizeof(hdr)], total_payload);
-  n64p_pkt_hdr_t *out_hdr = (n64p_pkt_hdr_t *)rsp;
+  uint32_t c = crc32_calc(&s_tx_buf[sizeof(hdr)], total_payload);
+  n64p_pkt_hdr_t *out_hdr = (n64p_pkt_hdr_t *)s_tx_buf;
   out_hdr->crc32 = c;
 
   size_t off = 0u;
   while (off < frame_len && tud_vendor_mounted()) {
     uint32_t avail = tud_vendor_write_available();
     if (avail == 0u) {
+      tud_vendor_write_flush();
       tud_task();
       continue;
     }
@@ -87,8 +99,10 @@ static void send_response(uint8_t cmd, uint16_t seq, uint8_t status,
     if (chunk > avail) {
       chunk = avail;
     }
-    uint32_t written = tud_vendor_write(&rsp[off], chunk);
+    uint32_t written = tud_vendor_write(&s_tx_buf[off], chunk);
     off += written;
+  }
+  if (tud_vendor_mounted()) {
     tud_vendor_write_flush();
   }
 }
@@ -193,7 +207,7 @@ static void handle_packet(proto_state_t *state, uint32_t now_ms,
         send_response(hdr->cmd, hdr->seq, STATUS_ERR_BAD_REQ, NULL, 0u);
         break;
       }
-      uint8_t data_buf[PROTO_TX_CAP];
+      uint8_t *data_buf = &s_tx_buf[sizeof(n64p_pkt_hdr_t) + 1u];
       uint16_t got_len = 0u;
       uint8_t st = bus_n64_read_range(req.region, req.offset, data_buf, (uint16_t)req.length, &got_len);
       send_response(hdr->cmd, hdr->seq, st, data_buf, got_len);

@@ -150,7 +150,7 @@ Java_com_auroxaddon_app_NativeUsbBridge_bulkTransfer(
     return -EINVAL;
   }
 
-  std::vector<uint8_t> buf(static_cast<size_t>(length), 0u);
+  thread_local std::vector<uint8_t> buf; if (buf.size() < static_cast<size_t>(length)) { buf.resize(static_cast<size_t>(length)); }
   bool is_out = ((static_cast<uint32_t>(endpoint) & 0x80u) == 0u);
   if (is_out) {
     env->GetByteArrayRegion(buffer_arr, 0, length,
