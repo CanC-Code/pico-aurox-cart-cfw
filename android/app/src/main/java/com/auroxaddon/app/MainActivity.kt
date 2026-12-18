@@ -2183,10 +2183,10 @@ class MainActivity : AppCompatActivity() {
     }.attach()
 
     findViewById<MaterialButton>(R.id.btnToggleGuide)?.setOnClickListener {
-      viewPager.currentItem = 2
+      viewPager.currentItem = 3
     }
     findViewById<MaterialButton>(R.id.btnToggleSettings)?.setOnClickListener {
-      viewPager.currentItem = 2
+      viewPager.currentItem = 3
     }
   }
 
