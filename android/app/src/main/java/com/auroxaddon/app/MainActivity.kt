@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     RomSizeOption("64 KB (Test Slice)", 64L * 1024L),
     RomSizeOption("4 MB (32 Mbit)", 4L * 1024L * 1024L),
     RomSizeOption("8 MB (64 Mbit)", 8L * 1024L * 1024L),
+    RomSizeOption("12 MB (96 Mbit)", 12L * 1024L * 1024L),
     RomSizeOption("16 MB (128 Mbit)", 16L * 1024L * 1024L),
     RomSizeOption("32 MB (256 Mbit)", 32L * 1024L * 1024L),
     RomSizeOption("64 MB (512 Mbit)", 64L * 1024L * 1024L)
@@ -335,6 +336,7 @@ class MainActivity : AppCompatActivity() {
     txtTileFirmware = findViewById(R.id.txtTileFirmware)
     txtTileBackup = findViewById(R.id.txtTileBackup)
     txtLastAction = findViewById(R.id.txtLastAction)
+    txtLastAction.visibility = View.GONE
     txtOutputFolder = findViewById(R.id.txtOutputFolder)
     txtEventLog = findViewById(R.id.txtEventLog)
     spinnerRomSize = findViewById(R.id.spinnerRomSize)
@@ -1501,6 +1503,9 @@ class MainActivity : AppCompatActivity() {
           append(" | Save skipped (ROM failed)")
         }
       }
+      if (romRes.isSuccess || saveRes?.isSuccess == true) {
+        refreshSaveHistorySummary()
+      }
       lastActionText = summary
       appendLog(lastActionText)
       updateBadgesAndTelemetry()
@@ -1618,8 +1623,8 @@ class MainActivity : AppCompatActivity() {
         ?.filter { it.isFile && !it.name.endsWith(".sha256") }
         ?.forEach { f ->
           val ts = fmt.format(Date(f.lastModified()))
-          val kb = (f.length() + 1023L) / 1024L
-          entries.add(f.lastModified() to "${f.name} (${kb} KB) · $ts")
+          val sizeLabel = formatByteSizeShort(f.length())
+          entries.add(f.lastModified() to "${f.name} ($sizeLabel) · $ts")
         }
     }
 
@@ -1650,8 +1655,8 @@ class MainActivity : AppCompatActivity() {
             val size = cursor.getLong(idxSize)
             val modMs = cursor.getLong(idxMod) * 1000L
             val ts = fmt.format(Date(modMs))
-            val kb = (size + 1023L) / 1024L
-            entries.add(modMs to "$name (${kb} KB) · $ts")
+            val sizeLabel = formatByteSizeShort(size)
+            entries.add(modMs to "$name ($sizeLabel) · $ts")
           }
         }
       }
@@ -2144,7 +2149,7 @@ class MainActivity : AppCompatActivity() {
       "NYS" -> CartProfile(16L * 1024L * 1024L, eep16k)
       "NM8" -> CartProfile(32L * 1024L * 1024L, eep16k)
       "NMV" -> CartProfile(32L * 1024L * 1024L, eep4k)
-      "NRI" -> CartProfile(16L * 1024L * 1024L, sram32k)
+      "NRI" -> CartProfile(12L * 1024L * 1024L, sram32k)
       "CZL" -> CartProfile(32L * 1024L * 1024L, sram32k)
       "NAL" -> CartProfile(16L * 1024L * 1024L, sram32k)
       "NFZ" -> CartProfile(16L * 1024L * 1024L, sram32k)
