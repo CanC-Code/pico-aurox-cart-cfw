@@ -85,6 +85,7 @@ jobs:
       - name: Create or update GitHub Release (Latest)
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag_name }}
           TITLE: ${{ inputs.title }}
           NOTES: ${{ inputs.notes }}
@@ -93,11 +94,12 @@ jobs:
           REL_TITLE="${TITLE:-$TAG — Auroxin N64xCart Dumper REV 2.1 CFW}"
           cd "$GITHUB_WORKSPACE/release-assets"
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" * --clobber
-            gh release edit "$TAG" --title "$REL_TITLE" --notes "$NOTES" --latest
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" * --repo "$GH_REPO" --clobber
+            gh release edit "$TAG" --repo "$GH_REPO" --title "$REL_TITLE" --notes "$NOTES" --latest
           else
             gh release create "$TAG" * \
+              --repo "$GH_REPO" \
               --title "$REL_TITLE" \
               --notes "$NOTES" \
               --latest
