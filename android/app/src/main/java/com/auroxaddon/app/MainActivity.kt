@@ -1813,11 +1813,14 @@ class MainActivity : AppCompatActivity() {
   }
 
   private fun updateBadgesAndTelemetry() {
-    if (vendorCount > 0) {
+    val earlyNodes = UsbSessionManager.findCandidateDevices(this)
+    val earlyBootselCount = earlyNodes.count { it.isRp2040Bootloader }
+    val earlyVendorCount = earlyNodes.count { !it.isRp2040Bootloader }
+    if (earlyVendorCount > 0) {
       badgeShizuku.text = "USB: CFW CONNECTED"
       badgeShizuku.setTextColor(getColor(R.color.status_ok_fg))
       badgeShizuku.setBackgroundResource(R.drawable.bg_pill_ok)
-    } else if (bootselCount > 0) {
+    } else if (earlyBootselCount > 0) {
       badgeShizuku.text = "USB: BOOTSEL"
       badgeShizuku.setTextColor(getColor(R.color.status_warn_fg))
       badgeShizuku.setBackgroundResource(R.drawable.bg_pill_warn)
