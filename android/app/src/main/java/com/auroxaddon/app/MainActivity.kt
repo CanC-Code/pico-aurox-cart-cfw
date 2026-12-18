@@ -1987,11 +1987,7 @@ class MainActivity : AppCompatActivity() {
         imgCartHero.alpha = 0.45f
         txtCartHeroTitle.text = "Awaiting Auroxin Reader"
         txtCartHeroSubtitle.text = "Connect Auroxin v2.1 via USB OTG to detect cartridge, media type & saves."
-        txtNextStepHint.text = if (!shizukuBound) {
-          "Next: Start Shizuku and grant permission, then connect the Pico via USB OTG."
-        } else {
-          "Next: Connect the Auroxin Pico reader via USB OTG and tap Refresh & Scan."
-        }
+        txtNextStepHint.text = "Next: Connect the Auroxin Pico reader via USB OTG and tap Refresh & Scan."
       }
     }
 

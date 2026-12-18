@@ -227,7 +227,7 @@ object UsbSessionManager {
       return valid
     }
     val session = openDeviceFd(context, node)
-      ?: return Result.failure(IllegalStateException("Could not open BOOTSEL USB FD (Shizuku or UsbManager)"))
+      ?: return Result.failure(IllegalStateException("Could not open BOOTSEL USB FD via UsbManager"))
     return session.use {
       val rc = NativeUsbBridge.flashBootselUf2(
         fd = it.fd,
