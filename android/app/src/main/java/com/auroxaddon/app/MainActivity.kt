@@ -657,11 +657,11 @@ class MainActivity : AppCompatActivity() {
     }
     val digest = (crc xor 0xFFFFFFFFL) and 0xFFFFFFFFL
     val name = when (digest) {
-      0x9AF30466L -> "CIC-6101"
-      0x6D089C64L -> "CIC-6102"
-      0x211BA9FBL -> "CIC-6103"
-      0x520D9ABBL -> "CIC-6105"
-      0x266C376CL -> "CIC-6106"
+      0x6170A4A1L, 0x9AF30466L -> "CIC-6101"
+      0x90BB6CB5L, 0x6D089C64L -> "CIC-6102"
+      0x0B050EE0L, 0x211BA9FBL -> "CIC-6103"
+      0x98BC2C86L, 0x520D9ABBL -> "CIC-6105"
+      0xACC8580AL, 0x266C376CL -> "CIC-6106"
       0x12706049L -> "CIC-7101"
       0x0E018159L -> "CIC-8303"
       0xCD19FEF1L -> "CIC-iQue1"
@@ -1404,6 +1404,14 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private fun formatByteSizeShort(bytes: Long): String = when {
+    bytes <= 0L -> "0 B"
+    bytes < 1024L -> "$bytes B"
+    bytes % (1024L * 1024L) == 0L -> "${bytes / (1024L * 1024L)} MB"
+    bytes % 1024L == 0L -> "${bytes / 1024L} KB"
+    else -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+  }
+
   private fun startDumpBothJob() {
     activeJob?.cancel()
     activeJob = lifecycleScope.launch {
@@ -1422,7 +1430,7 @@ class MainActivity : AppCompatActivity() {
       val baseName = buildEmulatorBaseName()
 
       cardProgress.visibility = View.VISIBLE
-      txtProgressTitle.text = "Dumping ROM + Save (${romTotal / 1024L} KB + ${saveTotal / 1024L} KB)"
+      txtProgressTitle.text = "Dumping ROM + Save (${formatByteSizeShort(romTotal)} + ${formatByteSizeShort(saveTotal)})"
       progressBar.progress = 0
       txtProgressDetail.text = "Starting..."
 
@@ -1441,7 +1449,8 @@ class MainActivity : AppCompatActivity() {
             onProgress = { done, total ->
               runOnUiThread {
                 val pct = ((done * 100L) / total).toInt()
-                progressBar.progress = ((done * 500L) / total).toInt()
+                val grandTotal = (romTotal + saveTotal).coerceAtLeast(1L)
+                progressBar.progress = ((done * 1000L) / grandTotal).toInt()
                 txtProgressDetail.text = "ROM $done / $total bytes ($pct%)"
               }
             }
@@ -1461,7 +1470,8 @@ class MainActivity : AppCompatActivity() {
               onProgress = { done, total ->
                 runOnUiThread {
                   val pct = ((done * 100L) / total).toInt()
-                  progressBar.progress = 500 + ((done * 500L) / total).toInt()
+                  val grandTotal = (romTotal + saveTotal).coerceAtLeast(1L)
+                  progressBar.progress = (((romTotal + done) * 1000L) / grandTotal).toInt()
                   txtProgressDetail.text = "Save $done / $total bytes ($pct%)"
                 }
               }
@@ -1511,7 +1521,7 @@ class MainActivity : AppCompatActivity() {
 
       val displayLabel = if (!exactBaseName.isNullOrBlank()) "$exactBaseName.$ext" else "$prefix.$ext"
       cardProgress.visibility = View.VISIBLE
-      txtProgressTitle.text = "Dumping ${totalBytes / 1024L} KB ($displayLabel)"
+      txtProgressTitle.text = "Dumping ${formatByteSizeShort(totalBytes)} ($displayLabel)"
       progressBar.progress = 0
       txtProgressDetail.text = "0 / $totalBytes bytes (0%)"
 
@@ -1656,7 +1666,11 @@ class MainActivity : AppCompatActivity() {
   private fun fetchFullCartridgeDetails(silentIfNoDevice: Boolean) {
     lifecycleScope.launch {
       val node = UsbSessionManager.findCandidateDevices(this@MainActivity).firstOrNull { !it.isRp2040Bootloader }
-      val pfd = if (node != null) ensureUsbAccessOrRequest(node) else null
+      val pfd = if (node != null) {
+        ensureUsbAccessOrRequest(node) {
+          fetchFullCartridgeDetails(silentIfNoDevice = silentIfNoDevice)
+        }
+      } else null
       if (pfd == null) {
         if (!silentIfNoDevice) {
           lastActionText = "Scan skipped: no Auroxin CFW USB device attached"
@@ -1929,7 +1943,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     txtTileCart.text = when {
-      cartIdentified && cartGameTitle.isNotEmpty() -> "$cartGameTitle ($cartCodeAndRegion)"
+      cartIdentified && cartCodeAndRegion.isNotEmpty() -> cartCodeAndRegion
       cartIdentified -> "CRC 0x${Integer.toHexString(headerCrc32).uppercase(Locale.US)}"
       vendorCount > 0 -> "Empty Slot"
       else -> "Not Audited"
@@ -1942,7 +1956,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     txtTileBackup.text = when {
-      cartIdentified -> cartOnChipSaveStatus
+      cartIdentified -> cartOnChipSaveStatus.substringBefore(" (")
       lastVerifiedDumpName != "NONE" -> lastVerifiedDumpName
       else -> "Not Scanned"
     }

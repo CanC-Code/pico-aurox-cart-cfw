@@ -14,16 +14,18 @@ REGION_MAP = {
     "J": "Japan", "JAPAN": "Japan",
     "E": "Europe", "EUROPE": "Europe",
     "G": "Germany", "F": "France", "I": "Italy", "S": "Spain",
-    "A": "Australia", "K": "Korea", "B": "Brazil", "C": "China",
+    "A": "Australia", "K": "Korea", "B": "Brazil",
+    "C": "China", "CH": "China",
     "W": "World", "PD": "PD", "JU": "Japan-USA",
     "UE": "USA-Europe", "UJ": "USA-Japan",
 }
 
+REGION_ORDER = {"USA": 0, "Europe": 1, "Japan": 2}
 BAD_FLAGS = ("[b", "[o", "[h", "[t", "[f", "[T+", "[T-")
 MD5_HDR_RE = re.compile(r"^[0-9A-Fa-f]{32}$")
 CRC_RE = re.compile(r"([0-9A-Fa-f]{8})[\s\-:]+([0-9A-Fa-f]{8})")
 VER_RE = re.compile(r"\(V1\.(\d+)\)", re.IGNORECASE)
-REG_RE = re.compile(r"\((U|J|E|G|F|I|S|A|K|B|C|W|PD|JU|UE|UJ|USA|Japan|Europe)\)")
+REG_RE = re.compile(r"\((U|J|E|G|F|I|S|A|K|B|C|Ch|W|PD|JU|UE|UJ|USA|Japan|Europe)\)")
 BRACKET_RE = re.compile(r"\s*\[[^\]]*\]")
 UNINVERT_RE = re.compile(r"^([^,]+),\s+(The|A|An)((?:\s+-\s+|:|\s+\().*)?$")
 
@@ -103,6 +105,7 @@ def parse_mupen64plus_ini(path: Path, include_unofficial: bool):
     flush()
 
     best = {}
+    save_by_crc = {}
     for sec in ordered:
         crc_raw = sec.get("crc", "")
         name_raw = sec.get("goodname", "")
@@ -121,14 +124,22 @@ def parse_mupen64plus_ini(path: Path, include_unofficial: bool):
             continue
         save_raw = resolve_field(sections, sec, "savetype")
         save_code = map_save_type(save_raw)
+        if save_code != 0 and crc_pair not in save_by_crc:
+            save_by_crc[crc_pair] = save_code
         is_verified = 1 if "[!]" in name_raw else 0
         score = (is_verified, 1 if save_code != 0 else 0, 1 if ver != "" else 0)
+        key = (crc_pair, region)
         row = [crc_pair, "", ver, title, region, "0", save_code]
-        prev = best.get(crc_pair)
+        prev = best.get(key)
         if prev is None or score > prev[0]:
-            best[crc_pair] = (score, row)
+            best[key] = (score, row)
 
-    return {crc: pair[1] for crc, pair in best.items()}
+    out = {}
+    for key, (_, row) in best.items():
+        if row[6] == 0 and row[0] in save_by_crc:
+            row[6] = save_by_crc[row[0]]
+        out[key] = row
+    return out
 
 def parse_tsv(path: Path):
     rows = {}
@@ -147,7 +158,7 @@ def parse_tsv(path: Path):
         rom_mb = clean_cell(cols[5]) if len(cols) > 5 else "0"
         save_code = map_save_type(cols[6]) if len(cols) > 6 else 0
         if crc and title:
-            rows[crc] = [crc, code4, ver, title, region, rom_mb or "0", save_code]
+            rows[(crc, region)] = [crc, code4, ver, title, region, rom_mb or "0", save_code]
     return rows
 
 def main():
@@ -162,22 +173,23 @@ def main():
     if args.mupen64plus_ini:
         merged.update(parse_mupen64plus_ini(args.mupen64plus_ini, args.include_unofficial))
     for extra in args.tsv:
-        for crc, row in parse_tsv(extra).items():
-            merged[crc] = row
+        for key, row in parse_tsv(extra).items():
+            merged[key] = row
 
     if not merged:
         raise SystemExit("No entries loaded. Pass --mupen64plus-ini <file> and/or --tsv <file>.")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    ordered_keys = sorted(merged, key=lambda k: (k[0], REGION_ORDER.get(k[1], 3), k[1]))
     with args.out.open("w", encoding="utf-8", newline="\n") as fh:
         fh.write("CRC1:CRC2\tCODE4\tVER\tTITLE\tREGION\tROM_MB\tSAVE_CODE\n")
-        for crc in sorted(merged):
-            r = merged[crc]
+        for key in ordered_keys:
+            r = merged[key]
             fh.write(f"{r[0]}\t{r[1]}\t{r[2]}\t{r[3]}\t{r[4]}\t{r[5]}\t{r[6]}\n")
 
     with_save = sum(1 for r in merged.values() if r[6] != 0)
-    with_code = sum(1 for r in merged.values() if r[1])
-    print(f"Wrote {len(merged)} entries to {args.out} (save_type={with_save}, code4={with_code}).")
+    unique_crc = len({k[0] for k in merged})
+    print(f"Wrote {len(merged)} rows ({unique_crc} unique CRC pairs, save_type={with_save}) to {args.out}.")
 
 if __name__ == "__main__":
     main()

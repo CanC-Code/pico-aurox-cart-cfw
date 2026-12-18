@@ -32,6 +32,7 @@ object N64CartDatabase {
   private const val ASSET_NAME = "n64_cart_db.tsv"
 
   @Volatile private var loaded = false
+  private val byCrcRegion = HashMap<String, CartDbEntry>()
   private val byCrc = HashMap<String, CartDbEntry>()
   private val byCodeVer = HashMap<String, CartDbEntry>()
   private val byCode4 = HashMap<String, CartDbEntry>()
@@ -66,6 +67,9 @@ object N64CartDatabase {
 
           val entry = CartDbEntry(crc, code4, ver, title, region, romBytes, saveCode)
           if (crc.isNotEmpty() && crc != "00000000:00000000") {
+            if (region.isNotBlank()) {
+              byCrcRegion.putIfAbsent("$crc|${region.uppercase(Locale.US)}", entry)
+            }
             byCrc.putIfAbsent(crc, entry)
           }
           if (code4.length == 4) {
@@ -158,7 +162,9 @@ object N64CartDatabase {
 
     val headerRegion = regionTagFromByte(regChar)
 
+    val crcRegKey = if (headerRegion.isNotBlank()) "$crcPair|${headerRegion.uppercase(Locale.US)}" else ""
     val (entry, source) = when {
+      crcRegKey.isNotEmpty() && byCrcRegion.containsKey(crcRegKey) -> byCrcRegion[crcRegKey] to "CRC1/CRC2"
       byCrc.containsKey(crcPair) -> byCrc[crcPair] to "CRC1/CRC2"
       code4.length == 4 && byCodeVer.containsKey("$code4:$version") -> byCodeVer["$code4:$version"] to "CODE4+VER"
       code4.length == 4 && byCode4.containsKey(code4) -> byCode4[code4] to "CODE4"
@@ -167,7 +173,7 @@ object N64CartDatabase {
     }
 
     if (entry != null) {
-      val reg = if (entry.region.isNotBlank()) entry.region else headerRegion
+      val reg = if (headerRegion.isNotBlank()) headerRegion else entry.region
       val revNum = entry.version ?: version
       val hasRev = entry.title.contains(Regex("""\((?:Rev|V1\.)\s*\d+\)""", RegexOption.IGNORE_CASE))
       val hasReg = reg.isNotBlank() && entry.title.contains(

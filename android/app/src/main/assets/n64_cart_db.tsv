@@ -227,6 +227,7 @@ CRC1:CRC2	CODE4	VER	TITLE	REGION	ROM_MB	SAVE_CODE
 2F57C9F7:F1E29CA6			Vivid Dolls (Aleck64)		0	1
 2F67DC59:74AAD9F1			Ghemor - CD64 Xfer & Save Util (CommsLink) by CrowTRobo	PD	0	0
 2F7009DD:FC3BAC53		0	Turok - Dinosaur Hunter	Europe	0	5
+2F700DCD:176CC5C9		1	Turok - Dinosaur Hunter	USA	0	5
 2F700DCD:176CC5C9		1	Turok - Dinosaur Hunter	Europe	0	5
 2F70F10D:5C4187FF		0	Turok - Dinosaur Hunter	USA	0	5
 2FC5C34C:7A05CC9D			Hyper Olympics in Nagano 64	Japan	0	5
@@ -298,7 +299,7 @@ CRC1:CRC2	CODE4	VER	TITLE	REGION	ROM_MB	SAVE_CODE
 3CECBCB8:6126BF07			F1 Racing Championship (M5)	Europe	0	5
 3D02989B:D4A381E2			Star Wars Episode I - Battle for Naboo	USA	0	1
 3D67C62B:31D03150			Let's Smash Tennis	Japan	0	0
-3D81FB3E:BD843E34			The Legend of Zelda - Ocarina of Time (Ch) (Traditional) (iQue)		0	0
+3D81FB3E:BD843E34			The Legend of Zelda - Ocarina of Time (Traditional) (iQue)		0	0
 3DF17480:193DED5A			Donald Duck - Quack Attack (M5)	Europe	0	5
 3E198D9E:F2E1267E			Paperboy	USA	0	5
 3E5055B6:2E92DA52			Mario Kart 64	USA	0	1
@@ -526,6 +527,7 @@ CRC1:CRC2	CODE4	VER	TITLE	REGION	ROM_MB	SAVE_CODE
 68E8A875:0CE7A486			WCW-nWo Revenge	Europe	0	3
 68FCF726:49658CBC			G.A.S.P!! Fighter's NEXTream	Europe	0	5
 69256460:B9A3F586			Jeopardy!	USA	0	5
+693BA2AE:B7F14E9F		2	The Legend of Zelda - Ocarina of Time	USA	0	3
 693BA2AE:B7F14E9F		2	Zelda no Densetsu - Toki no Ocarina	Japan	0	3
 69458B9E:FC95F936			Iggy-kun no Bura Bura Poyon	Japan	0	5
 69458FFE:C9D007AB			Freekworld New Intro by Ste	PD	0	0
@@ -707,7 +709,7 @@ CRC1:CRC2	CODE4	VER	TITLE	REGION	ROM_MB	SAVE_CODE
 91691C3D:F4AC5B4D			Transformers - Beast Wars Metals 64	Japan	0	1
 916AE6B8:8817AB22			Tokisora Senshi Turok	Japan	0	5
 916B8B5B:780B85A4			Super Smash Bros.	USA	0	3
-916EB31B:F47097A5			Animal Crossing (Ch) (iQue)		0	0
+916EB31B:F47097A5			Animal Crossing (iQue)		0	0
 917D18F6:69BC5453			The Legend of Zelda - Ocarina of Time - Master Quest (Debug Version)	USA	0	3
 918E2D60:F865683E			S.C.A.R.S. (M3)	Europe	0	5
 91B66D42:16AC4E46			South Park	Germany	0	5
@@ -870,7 +872,7 @@ B0667DED:BB39A4B8			Absolute Crap Intro #1 by Kid Stardust	PD	0	5
 B088FBB4:441E4B1D			Bass Hunter 64	Europe	0	1
 B19AD999:7E585118			Monster Truck Madness 64	USA	0	5
 B1D5280C:4BA7BC2A			Sim City 2000	Japan	0	0
-B1E1E07B:051269DD			The Legend of Zelda - Ocarina of Time (Ch) (iQue)		0	0
+B1E1E07B:051269DD			The Legend of Zelda - Ocarina of Time (iQue)		0	0
 B2055FBD:0BAB4E0C		1	The Legend of Zelda - Ocarina of Time (M3)	Europe	0	3
 B20F73B6:2975FC34			Army Men - Sarge's Heroes 2	USA	0	5
 B210DF19:98B58D1A			Army Men - Sarge's Heroes (M3)	Europe	0	5
@@ -932,9 +934,11 @@ BEBAB677:51B0B5E4			Top Gear Rally 2	Europe	0	5
 BF799345:39FF7A02			The Legend of Zelda - Majora's Mask - Preview Demo	USA	0	0
 BF9D0FB0:981C22D1			Pip's Porn Pack 2 by Mr. Pips (POM '99)	PD	0	0
 BFA526B4:0691E430		1	Mischief Makers	USA	0	1
+BFE23884:EF48EAAF			Space Station Silicon Valley	USA	0	1
 BFE23884:EF48EAAF			Space Station Silicon Valley	Japan	0	1
 BFF7B1C2:AEBF148E			Doraemon - Nobita to 3tsu no Seireiseki	Japan	0	0
 C006E3C0:A67B4BBB			F-1 World Grand Prix	Europe	0	1
+C00CA948:8E60D34B			South Park - Chef's Luv Shack	USA	0	5
 C00CA948:8E60D34B			South Park - Chef's Luv Shack	Europe	0	5
 C0C85046:61051B05			Pokemon Snap	Italy	0	4
 C0DE0747:A2DF72D3			Puzzle Bobble 64	Japan	0	5
@@ -953,6 +957,7 @@ C3AB938D:D48143B2			The Corporation 2nd Intro by TS_Garp	PD	0	0
 C3B6DE9D:65D2DE76		0	Mario Kart 64	Europe	0	1
 C3CD76FF:9B9DCBDE			Forsaken 64	Germany	0	5
 C3E7E29E:5D7251CC			Re-Volt (M4)	Europe	0	5
+C3F19159:65D2BC5A			FIFA Soccer 64 (M3)	USA	0	5
 C3F19159:65D2BC5A			FIFA Soccer 64 (M3)	Europe	0	5
 C43E23A7:40B1681A			All-Star Baseball '99	USA	0	5
 C4855DA2:83BBA182			Namp64 - N64 MP3-Player by Obsidian	PD	0	0
@@ -993,6 +998,7 @@ CB1ACDDE:CF291DF2			FIFA - Road to World Cup 98 (M7)	USA	0	5
 CB3FF554:8773CD0B			TRON Demo	PD	0	0
 CB93DB97:7F5C63D5			Toy Story 2 - Buzz L'eclair A La Rescousse!	France	0	5
 CBFE69C7:F2C0AB2A			Disney's Tarzan	USA	0	5
+CC3CC8B3:0EC405A4			F-1 World Grand Prix	USA	0	1
 CC3CC8B3:0EC405A4			F-1 World Grand Prix (Prototype)	Europe	0	1
 CCCC821E:96E88A83			Mahjong Hourouki Classic	Japan	0	0
 CCEB3858:26952D97			Toy Story 2 - Buzz Lightyear to the Rescue!	Europe	0	5
@@ -1003,6 +1009,7 @@ CD538CE4:618AFCF9			Chameleon Twist 2	USA	0	5
 CD5BEC0F:86FD1008			WWF - War Zone	USA	0	5
 CD7559AC:B26CF5AE		1	Banjo-Kazooie	USA	0	1
 CDB998BE:1024A5C8			Major League Baseball Featuring Ken Griffey Jr.	Europe	0	3
+CEA8B54F:7F21D503			Wetrix (M6)	USA	0	5
 CEA8B54F:7F21D503			Wetrix (M6)	Europe	0	5
 CEDCDE1E:513A0502			Bust-A-Move 2 - Arcade Edition	Europe	0	5
 CEE5C8CD:D3D85466			Friendship Demo by Renderman	PD	0	0
@@ -1019,6 +1026,7 @@ D0A1FC5B:2FB8074B			Pokemon Stadium 2	Spain	0	4
 D124DBB7:7C9FF5E5			Turok 3 - Shadow of Oblivion (Beta) (2000-05-31)	Europe	0	5
 D137A2CA:62B65053			Itoi Shigesato no Bass Tsuri No. 1 Kettei Ban!	Japan	0	0
 D1A78A07:52A3DD3E			CyberTiger	Europe	0	5
+D1C6C55D:F010EF52			WideBoy BIOS V980910		0	0
 D1C6C55D:F010EF52			Nintendo WideBoy 64 by SonCrap	PD	0	0
 D1F7D8AB:293B0446			Asteroids Hyper 64	USA	0	5
 D2015E56:A9FE0CE6			Mempack Manager for Jr 0.9c by deas	PD	0	0
@@ -1031,6 +1039,7 @@ D32264A1:989987EA			CD64 BIOS Direct-Upgrade V1.20		0	0
 D3D806FC:B43AA2A8			Monster Truck Madness 64 (M5)	Europe	0	5
 D3F10E5D:052EA579			Hey You, Pikachu!	USA	0	1
 D3F97D49:6924135B			Yoshi's Story (M3)	Europe	0	2
+D43DA81F:021E1E19		1	The Legend of Zelda - Ocarina of Time	USA	0	3
 D43DA81F:021E1E19		1	Zelda no Densetsu - Toki no Ocarina	Japan	0	3
 D48944D1:B0D93A0E		0	Mario Golf 64	Japan	0	3
 D49DFF90:8DB53A8C			Evek - V64jr Save Manager by WT_Riker	PD	0	0
@@ -1146,6 +1155,7 @@ E87D098B:4C70341C			Neon64 V1.0 by Halley's Comet Software	PD	0	0
 E896092B:DC244D4E			Wheel of Fortune	USA	0	5
 E8B3F63D:E5A997B1			GoldenEye X		0	2
 E8BF8416:F2D9DA43			TopGun Demo by Horizon64	PD	0	0
+E8C95AFC:35D121DA			Turok 2 - Seeds of Evil (Kiosk Demo)	USA	0	5
 E8C95AFC:35D121DA			Turok 2 - Seeds of Evil (Kiosk Demo)	Europe	0	5
 E8D29DA0:15E61D94		0	J.League Tactics Soccer	Japan	0	0
 E8E5B179:44AA30E8			Frogger 2 (Prototype 2)	USA	0	0
@@ -1170,6 +1180,7 @@ EBFE2397:FF74DA34			Space Invaders	USA	0	5
 EC0F690D:32A7438C			Pocket Monsters Snap	Japan	0	4
 EC417312:EB31DE5F		0	Zelda no Densetsu - Mujura no Kamen	Japan	0	4
 EC58EABF:AD7C7169			Donkey Kong 64	USA	0	2
+EC7011B7:7616D72B		0	The Legend of Zelda - Ocarina of Time	USA	0	3
 EC7011B7:7616D72B		0	Zelda no Densetsu - Toki no Ocarina	Japan	0	3
 EC9BECFF:CAB83632			SRAM Uploader-Editor by BlackBag	PD	0	0
 ECAEC238:EE351DDA			Fireworks Demo by CrowTRobo	PD	0	0
@@ -1186,7 +1197,7 @@ EE4A0E33:8FD588C9			GT 64 - Championship Edition (M3)	Europe	0	2
 EE4FD7C2:9CF1D938			Pocket Monsters Stadium Kin Gin	Japan	0	4
 EE802DC4:690BD57D			Extreme-G	Japan	0	5
 EF623F50:ECBB509B			LaC's Universal Bootemu V1.0	PD	0	0
-EF62A343:11E41E37			Dr. Mario 64 (Ch) (iQue)		0	0
+EF62A343:11E41E37			Dr. Mario 64 (iQue)		0	0
 EF703CA4:4D4A9AC9			Shin Nihon Pro Wrestling - Toukon Road - Brave Spirits	Japan	0	0
 EF9E9714:C03B2C7D		1	Tonic Trouble	USA	0	5
 EFCEAF00:22094848			Pokemon Stadium 2	Italy	0	4
@@ -1248,6 +1259,7 @@ FB453D58:AD565422			Perfect Dark Plus		0	2
 FB816989:6F442541			SmashRemix1.1.0		0	3
 FB816D35:3FC67AFF			SmashRemix1.1.1		0	3
 FBB9F1FA:6BF88689			Duck Dodgers Starring Daffy Duck (M3)	USA	0	1
+FBB9F1FA:6BF88689			Lt. Duck Dodgers (Prototype)		0	1
 FC051819:A46A48F6			Pip's World Game 2 by Mr. Pips	PD	0	0
 FC70E272:08FFE7AA			Space Station Silicon Valley (M7)	Europe	0	1
 FC74D475:9A0278AB			The Powerpuff Girls - Chemical X-Traction	USA	0	5

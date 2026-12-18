@@ -665,7 +665,19 @@ uint8_t bus_n64_verify_original(n64p_verify_rsp_t *out_rsp) {
     uint16_t exp_ob_hi = (uint16_t)((probe_addr >> 16) & 0xFFFFu);
     uint16_t exp_ob_lo = (uint16_t)(probe_addr & 0xFFFFu);
     uint32_t ob_word = (((uint32_t)exp_ob_hi) << 16) | (uint32_t)exp_ob_lo;
-    if (probe_w0 == ob_word || probe_w0 == 0xFFFFFFFFu || probe_w0 == 0x00000000u) {
+    uint16_t ob_lo0 = exp_ob_lo;
+    uint32_t ob_lo_seq0 = (((uint32_t)ob_lo0) << 16) | (uint32_t)(uint16_t)(ob_lo0 + 2u);
+    bool is_open_bus = (probe_w0 == ob_word || probe_w0 == 0xFFFFFFFFu || probe_w0 == 0x00000000u);
+    if (!is_open_bus && probe_w0 == ob_lo_seq0) {
+      uint32_t pw1 = read_word32_at(probe_addr + 4u, remap);
+      uint32_t pw2 = read_word32_at(probe_addr + 8u, remap);
+      uint32_t ob_lo_seq1 = (((uint32_t)(uint16_t)(ob_lo0 + 4u)) << 16) | (uint32_t)(uint16_t)(ob_lo0 + 6u);
+      uint32_t ob_lo_seq2 = (((uint32_t)(uint16_t)(ob_lo0 + 8u)) << 16) | (uint32_t)(uint16_t)(ob_lo0 + 10u);
+      if (pw1 == ob_lo_seq1 && pw2 == ob_lo_seq2) {
+        is_open_bus = true;
+      }
+    }
+    if (is_open_bus) {
       detected_rom_mb = (uint8_t)mb;
       break;
     }
