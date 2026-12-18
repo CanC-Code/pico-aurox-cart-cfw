@@ -78,6 +78,40 @@ object UsbSessionManager {
   private const val KEY_OUTPUT_TREE_URI: String = "output_tree_uri"
   private const val KEY_SPLIT_SUBFOLDERS: String = "split_subfolders"
 
+  private fun crc32Ieee(data: ByteArray, offset: Int, length: Int): Int {
+    var crc = 0xFFFFFFFF.toInt()
+    val end = offset + length
+    for (i in offset until end) {
+      crc = crc xor (data[i].toInt() and 0xFF)
+      for (b in 0 until 8) {
+        crc = if ((crc and 1) != 0) (crc ushr 1) xor 0xEDB88320.toInt() else (crc ushr 1)
+      }
+    }
+    return crc xor 0xFFFFFFFF.toInt()
+  }
+
+  private fun isValidN64pFrame(rxBuf: ByteArray, read: Int, expectedCmd: Int, expectedSeq: Int): Boolean {
+    if (read < 16) return false
+    val magic = (rxBuf[0].toInt() and 0xFF) or
+      ((rxBuf[1].toInt() and 0xFF) shl 8) or
+      ((rxBuf[2].toInt() and 0xFF) shl 16) or
+      ((rxBuf[3].toInt() and 0xFF) shl 24)
+    val version = rxBuf[4].toInt() and 0xFF
+    val rspCmd = rxBuf[5].toInt() and 0xFF
+    val rspSeq = (rxBuf[6].toInt() and 0xFF) or ((rxBuf[7].toInt() and 0xFF) shl 8)
+    val payloadLen = (rxBuf[8].toInt() and 0xFF) or
+      ((rxBuf[9].toInt() and 0xFF) shl 8) or
+      ((rxBuf[10].toInt() and 0xFF) shl 16) or
+      ((rxBuf[11].toInt() and 0xFF) shl 24)
+    val expectedCrc = (rxBuf[12].toInt() and 0xFF) or
+      ((rxBuf[13].toInt() and 0xFF) shl 8) or
+      ((rxBuf[14].toInt() and 0xFF) shl 16) or
+      ((rxBuf[15].toInt() and 0xFF) shl 24)
+    if (magic != 0x4E363450 || version != 1 || rspCmd != expectedCmd || rspSeq != expectedSeq) return false
+    if (payloadLen < 0 || 16 + payloadLen > read) return false
+    return crc32Ieee(rxBuf, 16, payloadLen) == expectedCrc
+  }
+
   fun getCustomOutputTreeUri(context: Context): Uri? {
     val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       .getString(KEY_OUTPUT_TREE_URI, null) ?: return null
@@ -282,14 +316,7 @@ object UsbSessionManager {
           length = rxBuf.size,
           timeoutMs = 500
         )
-        if (read < 8) continue
-        val magic = (rxBuf[0].toInt() and 0xFF) or
-                    ((rxBuf[1].toInt() and 0xFF) shl 8) or
-                    ((rxBuf[2].toInt() and 0xFF) shl 16) or
-                    ((rxBuf[3].toInt() and 0xFF) shl 24)
-        val rspCmd = rxBuf[5].toInt() and 0xFF
-        val rspSeq = (rxBuf[6].toInt() and 0xFF) or ((rxBuf[7].toInt() and 0xFF) shl 8)
-        if (magic == 0x4E363450 && rspCmd == cmd && rspSeq == seq) {
+        if (isValidN64pFrame(rxBuf, read, cmd, seq)) {
           return rxBuf.copyOf(read)
         }
         // stale/mismatched response — drain and retry
@@ -445,9 +472,9 @@ object UsbSessionManager {
               return Result.failure(IllegalStateException("Device status=$status ($reason) at offset 0x${offset.toString(16)}"))
             }
           }
-          if (read < 17 + chunk) {
+          if (read < 17 + chunk || !isValidN64pFrame(rxBuf, read, NativeUsbBridge.CMD_READ_RANGE, seq - 1)) {
             internalFile.delete()
-            return Result.failure(IllegalStateException("USB read timeout/short ($read B) at offset 0x${offset.toString(16)}"))
+            return Result.failure(IllegalStateException("USB read timeout/short/CRC ($read B) at offset 0x${offset.toString(16)}"))
           }
           val tIo0 = System.nanoTime()
           out.write(rxBuf, 17, chunk)
