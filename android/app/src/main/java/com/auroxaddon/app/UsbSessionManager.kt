@@ -797,7 +797,12 @@ object UsbSessionManager {
           erasedUntil += blkSize
         }
 
-        val chunkLen = minOf(WRITE_CHUNK_MAX_BYTES, imageBytes.size - offset)
+        val maxRegionChunk = when (region) {
+          3 -> 128 // FlashRAM requires 128-byte aligned page writes
+          2 -> 224 // EEPROM 8-byte blocks (224 % 8 == 0)
+          else -> WRITE_CHUNK_MAX_BYTES
+        }
+        val chunkLen = minOf(maxRegionChunk, imageBytes.size - offset)
         val slice = imageBytes.copyOfRange(offset, offset + chunkLen)
         if (!sendWriteBuf(fd = fd, seq = seq++, region = region, offset = offset, data = slice, length = chunkLen)) {
           return Result.failure(IllegalStateException("CMD_WRITE_BUF failed at 0x${offset.toString(16)}"))

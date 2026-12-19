@@ -920,7 +920,10 @@ uint8_t bus_n64_erase_block(bool we_armed, uint8_t region,
       issue_read_array_reset(remap);
       return STATUS_ERR_BAD_REQ;
     }
-    flashram_erase_sector(block_offset, remap);
+    uint32_t erase_end = block_offset + block_size;
+    for (uint32_t off = block_offset; off < erase_end; off += 128u) {
+      flashram_erase_sector(off, remap);
+    }
     issue_read_array_reset(remap);
     return STATUS_OK;
   }

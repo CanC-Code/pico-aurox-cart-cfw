@@ -42,12 +42,18 @@ bool validate_uf2_buffer(const uint8_t *buf, size_t len, uint32_t &out_blocks) {
   uint32_t total = static_cast<uint32_t>(len / 512u);
   for (uint32_t i = 0u; i < total; ++i) {
     const uint8_t *blk = buf + (static_cast<size_t>(i) * 512u);
-    uint32_t m0 = 0u, m1 = 0u, end_m = 0u, family_id = 0u;
+    uint32_t m0 = 0u, m1 = 0u, payload_size = 0u, block_no = 0u, num_blocks = 0u, family_id = 0u, end_m = 0u;
     std::memcpy(&m0, blk + 0u, 4u);
     std::memcpy(&m1, blk + 4u, 4u);
+    std::memcpy(&payload_size, blk + 16u, 4u);
+    std::memcpy(&block_no, blk + 20u, 4u);
+    std::memcpy(&num_blocks, blk + 24u, 4u);
     std::memcpy(&family_id, blk + 28u, 4u);
     std::memcpy(&end_m, blk + 508u, 4u);
     if (m0 != 0x0A324655u || m1 != 0x9E5D5157u || end_m != 0x0AB16F30u) {
+      return false;
+    }
+    if (payload_size == 0u || payload_size > 476u || block_no != i || num_blocks != total) {
       return false;
     }
     if (family_id != 0xE48BFF56u) {

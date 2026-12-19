@@ -8,7 +8,7 @@ android {
   compileSdk = 34
 
   buildFeatures {
-    aidl = true
+    aidl = false
     buildConfig = true
   }
 
