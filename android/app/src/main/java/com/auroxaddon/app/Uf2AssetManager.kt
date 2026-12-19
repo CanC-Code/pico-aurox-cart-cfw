@@ -47,10 +47,16 @@ object Uf2AssetManager {
       val base = i * 512
       val m0 = buf.getInt(base)
       val m1 = buf.getInt(base + 4)
+      val payloadSize = buf.getInt(base + 16)
+      val blockNo = buf.getInt(base + 20)
+      val numBlocks = buf.getInt(base + 24)
       val fam = buf.getInt(base + 28)
       val endM = buf.getInt(base + 508)
       if (m0 != UF2_MAGIC_START0 || m1 != UF2_MAGIC_START1 || endM != UF2_MAGIC_END) {
         return Result.failure(IllegalArgumentException("Corrupt UF2 magic at block $i"))
+      }
+      if (payloadSize <= 0 || payloadSize > 476 || blockNo != i || numBlocks != totalBlocks) {
+        return Result.failure(IllegalArgumentException("Invalid UF2 geometry at block $i"))
       }
       if (fam != RP2040_FAMILY_ID) {
         return Result.failure(IllegalArgumentException("Wrong UF2 family ID at block $i (expected RP2040)"))
