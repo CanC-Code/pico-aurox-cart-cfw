@@ -130,6 +130,8 @@ class MainActivity : AppCompatActivity() {
   }
 
   private var pendingUsbRetryAction: (() -> Unit)? = null
+  private var usbPermissionInFlight: Boolean = false
+  private var usbPermissionInFlightDevice: String? = null
 
   private fun ensureUsbAccessOrRequest(
     node: DiscoveredUsbNode,
@@ -138,6 +140,12 @@ class MainActivity : AppCompatActivity() {
     val existing = UsbSessionManager.openDeviceFd(this, node)
     if (existing != null) return existing
 
+    if (usbPermissionInFlight && usbPermissionInFlightDevice == node.deviceName) {
+      if (onGrantedRetry != null) {
+        pendingUsbRetryAction = onGrantedRetry
+      }
+      return null
+    }
     pendingUsbRetryAction = onGrantedRetry
     val alreadyGranted = UsbSessionManager.requestAndroidUsbPermission(
       context = this,
@@ -145,8 +153,12 @@ class MainActivity : AppCompatActivity() {
       action = ACTION_USB_PERMISSION
     )
     if (alreadyGranted) {
+      usbPermissionInFlight = false
+      usbPermissionInFlightDevice = null
       return UsbSessionManager.openDeviceFd(this, node)
     }
+    usbPermissionInFlight = true
+    usbPermissionInFlightDevice = node.deviceName
     lastActionText = "Waiting for Android USB permission for ${node.deviceName}..."
     appendLog(lastActionText)
     updateBadgesAndTelemetry()
@@ -173,12 +185,16 @@ class MainActivity : AppCompatActivity() {
           cartHeaderChecksums = ""
           cartFlashChipSummary = ""
           cartOnChipSaveStatus = "Not Scanned"
+          usbPermissionInFlight = false
+          usbPermissionInFlightDevice = null
           pendingUsbRetryAction = null
           lastActionText = "USB OTG device detached (/WE locked)"
           appendLog(lastActionText)
           updateBadgesAndTelemetry()
         }
         ACTION_USB_PERMISSION -> {
+          usbPermissionInFlight = false
+          usbPermissionInFlightDevice = null
           val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
           val retry = pendingUsbRetryAction
           pendingUsbRetryAction = null
