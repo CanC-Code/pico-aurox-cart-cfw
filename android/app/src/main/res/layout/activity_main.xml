@@ -1106,6 +1106,16 @@
                   android:textStyle="bold" />
 
               <com.google.android.material.button.MaterialButton
+                  android:id="@+id/btnClearLog"
+                  style="@style/Widget.Material3.Button.TextButton"
+                  android:layout_width="wrap_content"
+                  android:layout_height="34dp"
+                  android:insetTop="0dp"
+                  android:insetBottom="0dp"
+                  android:text="Clear"
+                  android:textSize="12sp" />
+
+              <com.google.android.material.button.MaterialButton
                   android:id="@+id/btnCopyLog"
                   style="@style/Widget.Material3.Button.TextButton"
                   android:layout_width="wrap_content"
