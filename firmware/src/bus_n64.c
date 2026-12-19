@@ -282,6 +282,8 @@ static void joybus_init_idle(void) {
 }
 
 static bool joybus_pio_tx_and_rx(const uint8_t *tx, size_t tx_len, uint8_t *rx, size_t rx_len) {
+  if (tx_len > 22u) { return false; }
+
   joybus_ensure_clk_2mhz();
   joybus_pio_init_once();
 

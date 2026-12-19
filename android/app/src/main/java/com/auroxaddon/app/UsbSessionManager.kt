@@ -364,6 +364,33 @@ object UsbSessionManager {
     )
   }
 
+  private fun readExactN64pFrame(
+    fd: Int,
+    outBuf: ByteArray,
+    expectedMinBytes: Int,
+    timeoutMs: Int
+  ): Int {
+    val deadline = System.currentTimeMillis() + timeoutMs.toLong()
+    var totalRead = 0
+    val tmp = ByteArray(minOf(outBuf.size, 4128))
+    while (totalRead < expectedMinBytes) {
+      val remainingMs = (deadline - System.currentTimeMillis()).toInt()
+      if (remainingMs <= 0) break
+      val want = minOf(tmp.size, outBuf.size - totalRead)
+      val n = NativeUsbBridge.bulkTransfer(
+        fd = fd,
+        endpoint = NativeUsbBridge.EP_VENDOR_IN,
+        buffer = tmp,
+        length = want,
+        timeoutMs = remainingMs
+      )
+      if (n <= 0) break
+      System.arraycopy(tmp, 0, outBuf, totalRead, n)
+      totalRead += n
+    }
+    return totalRead
+  }
+
   fun dumpRegionToExports(
     context: Context,
     fd: Int,
@@ -449,11 +476,10 @@ object UsbSessionManager {
           }
 
           val tIn0 = System.nanoTime()
-          val read = NativeUsbBridge.bulkTransfer(
+          val read = readExactN64pFrame(
             fd = fd,
-            endpoint = NativeUsbBridge.EP_VENDOR_IN,
-            buffer = rxBuf,
-            length = rxBuf.size,
+            outBuf = rxBuf,
+            expectedMinBytes = 17 + chunk,
             timeoutMs = 1500
           )
           inTotalNs += (System.nanoTime() - tIn0)
