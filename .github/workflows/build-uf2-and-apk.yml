@@ -48,7 +48,7 @@ jobs:
             test -n "$UF2_FOUND"
             cp "$UF2_FOUND" "$GITHUB_WORKSPACE/artifacts/custom_dumper.uf2"
           else
-            python3 - <<'PY' "$FACTORY_UF2_FOUND"
+            python3 - <<'PY'
           import os
           import struct
           from pathlib import Path
@@ -318,7 +318,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${KEYSTORE_BASE64:-}" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/aurox-release.jks"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/aurox-release.jks"
             chmod 600 "$RUNNER_TEMP/aurox-release.jks"
           fi
 
