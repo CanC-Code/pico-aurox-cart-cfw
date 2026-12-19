@@ -119,6 +119,7 @@ class MainActivity : AppCompatActivity() {
   private var selectedSaveLabel: String = "NONE"
   private lateinit var txtSelectedSave: TextView
   private var toolsSelectedIsSave: Boolean = false
+  private var backupFilterMode: String = "ALL" // "ALL", "ROM", "SAVE"
   private var lastActionText: String = "Initializing"
   private var activeJob: Job? = null
 
@@ -1013,7 +1014,7 @@ class MainActivity : AppCompatActivity() {
     val activeBytes = if (toolsSelectedIsSave) selectedSaveBytesData else selectedRomBytesData
     val activeLabel = if (toolsSelectedIsSave) selectedSaveLabel else selectedRomLabel
     val activeInfo = if (activeBytes != null) {
-      val kind = if (toolsSelectedIsSave) "SAVE (${activeBytes.size}B)" else "ROM · ${detectRomFormatLabel(activeBytes)} (${activeBytes.size}B)"
+      val kind = if (toolsSelectedIsSave) "SAVE · ${formatByteSizeShort(activeBytes.size.toLong())}" else "ROM · ${detectRomFormatLabel(activeBytes)} · ${formatByteSizeShort(activeBytes.size.toLong())}"
       "$activeLabel\n$kind"
     } else {
       "No file selected yet. Browse storage or tap a backup below."
@@ -1176,22 +1177,87 @@ class MainActivity : AppCompatActivity() {
     }
     container.addView(listHeader)
 
-    val backups = collectBackupFiles()
-    if (backups.isEmpty()) {
+    val filterRow = android.widget.LinearLayout(this).apply {
+      orientation = android.widget.LinearLayout.HORIZONTAL
+      setPadding(0, 0, 0, (8 * dp).toInt())
+    }
+    val filterOptions = listOf(
+      "ALL" to "All",
+      "ROM" to "ROMs",
+      "SAVE" to "Saves",
+    )
+    filterOptions.forEachIndexed { idx, (mode, label) ->
+      val isSelected = backupFilterMode == mode
+      val btnStyle = if (isSelected) {
+        com.google.android.material.R.attr.materialButtonStyle
+      } else {
+        com.google.android.material.R.attr.materialButtonOutlinedStyle
+      }
+      filterRow.addView(MaterialButton(this, null, btnStyle).apply {
+        text = label
+        textSize = 11.5f
+        insetTop = 0
+        insetBottom = 0
+        layoutParams = android.widget.LinearLayout.LayoutParams(
+          0,
+          (34 * dp).toInt(),
+          1f,
+        ).apply {
+          if (idx < filterOptions.lastIndex) marginEnd = (6 * dp).toInt()
+        }
+        setOnClickListener {
+          if (backupFilterMode != mode) {
+            backupFilterMode = mode
+            populateBackupsAndConversionsTab(container, onSwitchToBackupWrite)
+          }
+        }
+      })
+    }
+    container.addView(filterRow)
+
+    val allBackups = collectBackupFiles()
+    val filteredBackups = allBackups.filter { file ->
+      val isSave = file.name.lowercase().let {
+        it.endsWith(".eep") || it.endsWith(".sra") || it.endsWith(".fla") || it.endsWith(".sav")
+      }
+      when (backupFilterMode) {
+        "ROM" -> !isSave
+        "SAVE" -> isSave
+        else -> true
+      }
+    }
+
+    if (filteredBackups.isEmpty()) {
+      val emptyMsg = when (backupFilterMode) {
+        "ROM" -> "No ROM backups found yet."
+        "SAVE" -> "No save backups found yet."
+        else -> "No backups found yet."
+      }
       container.addView(TextView(this).apply {
-        text = "No backups found yet."
+        text = emptyMsg
         textSize = 12f
         setTextColor(getColor(R.color.text_secondary))
-        setPadding((4 * dp).toInt(), 0, 0, 0)
+        setPadding((4 * dp).toInt(), (4 * dp).toInt(), 0, 0)
       })
       return
     }
 
-    for (file in backups.take(25)) {
+    for (file in filteredBackups.take(25)) {
       val isSave = file.name.lowercase().let {
         it.endsWith(".eep") || it.endsWith(".sra") || it.endsWith(".fla") || it.endsWith(".sav")
       }
-      val card = makeCard()
+      val isActiveRow = if (isSave) {
+        toolsSelectedIsSave && selectedSaveLabel == file.name && selectedSaveBytesData != null
+      } else {
+        !toolsSelectedIsSave && selectedRomLabel == file.name && selectedRomBytesData != null
+      }
+
+      val card = makeCard().apply {
+        if (isActiveRow) {
+          strokeColor = getColor(android.R.color.holo_blue_light)
+          strokeWidth = (2 * dp).toInt()
+        }
+      }
       val body = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
@@ -1199,26 +1265,39 @@ class MainActivity : AppCompatActivity() {
       }
       val textCol = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
-        layoutParams = android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        layoutParams = android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+          marginEnd = (8 * dp).toInt()
+        }
       }
       textCol.addView(TextView(this).apply {
         text = file.name
         textSize = 12f
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+        setTypeface(typeface, if (isActiveRow) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         setTextColor(getColor(R.color.text_primary))
       })
-      val sizeLabel = if (file.length() >= 1024 * 1024) "${file.length() / (1024 * 1024)} MB" else "${file.length()} B"
+      val sizeLabel = formatByteSizeShort(file.length())
       textCol.addView(TextView(this).apply {
         text = "${if (isSave) "SAVE" else "ROM"} · $sizeLabel"
         textSize = 11f
-        setTextColor(getColor(R.color.text_secondary))
+        setTextColor(
+          if (isActiveRow) getColor(android.R.color.holo_blue_light)
+          else getColor(R.color.text_secondary)
+        )
       })
       body.addView(textCol)
-      body.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-        text = "Select"
+
+      val btnStyle = if (isActiveRow) {
+        com.google.android.material.R.attr.materialButtonStyle
+      } else {
+        com.google.android.material.R.attr.materialButtonOutlinedStyle
+      }
+      body.addView(MaterialButton(this, null, btnStyle).apply {
+        text = if (isActiveRow) "Selected ✓" else "Select"
         textSize = 11f
-        insetTop = 0; insetBottom = 0
+        insetTop = 0
+        insetBottom = 0
         layoutParams = android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (36 * dp).toInt())
         setOnClickListener {
           val bytes = runCatching { file.readBytes() }.getOrNull() ?: return@setOnClickListener
@@ -1226,13 +1305,13 @@ class MainActivity : AppCompatActivity() {
           if (isSave) {
             selectedSaveLabel = file.name
             selectedSaveBytesData = bytes
-            txtSelectedSave.text = "Save File : ${file.name} (${bytes.size}B)"
+            txtSelectedSave.text = "Save File : ${file.name} (${formatByteSizeShort(bytes.size.toLong())})"
           } else {
             selectedRomLabel = file.name
             selectedRomBytesData = bytes
-            txtSelectedRom.text = "ROM Image : ${file.name} (${bytes.size}B, ${detectRomFormatLabel(bytes)})"
+            txtSelectedRom.text = "ROM Image : ${file.name} (${formatByteSizeShort(bytes.size.toLong())}, ${detectRomFormatLabel(bytes)})"
           }
-          lastActionText = "Selected ${file.name} (${bytes.size}B)"
+          lastActionText = "Selected ${file.name} (${formatByteSizeShort(bytes.size.toLong())})"
           appendLog(lastActionText)
           updateBadgesAndTelemetry()
           populateBackupsAndConversionsTab(container, onSwitchToBackupWrite)
