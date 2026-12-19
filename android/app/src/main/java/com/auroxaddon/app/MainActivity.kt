@@ -590,6 +590,12 @@ class MainActivity : AppCompatActivity() {
       startSaveFlashJob()
     }
 
+    findViewById<MaterialButton>(R.id.btnClearLog)?.setOnClickListener {
+      logLines.clear()
+      appendLog("Log cleared (/WE locked)")
+      updateBadgesAndTelemetry()
+    }
+
     findViewById<MaterialButton>(R.id.btnCopyLog).setOnClickListener {
       val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
       cm.setPrimaryClip(ClipData.newPlainText("PicoAuroxCartCFW Log", txtEventLog.text))

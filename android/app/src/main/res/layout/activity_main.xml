@@ -39,7 +39,7 @@
           android:layout_marginTop="2dp"
           android:ellipsize="end"
           android:maxLines="1"
-          android:text="Auroxin v2.1 N64 Auditor, Dumper &amp; Flasher"
+          android:text="Auroxin v2.1 · N64 Cart CFW"
           android:textColor="@color/text_secondary"
           android:textSize="12sp" />
     </LinearLayout>
@@ -1055,10 +1055,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:lineSpacingExtra="3dp"
-                android:text="1. Flash Pico Firmware (No Cart): Remove any cartridge, enter BOOTSEL, and tap Flash CFW or Restore Factory.
-2. Inspect Cartridge: Seat an N64 Game Pak, connect USB OTG, and tap Refresh &amp; Scan or Inspect Cart.
-3. Dump ROM &amp; Save: Choose ROM size and export verified .z64 / save files + .sha256 sidecars.
-4. Guarded Write (/WE GPIO 18): Complete Step 1 and Step 2 before flashing writable media."
+                android:text="1. Flash Pico Firmware (No Cart)&#10;   Remove any cartridge, enter BOOTSEL, and tap Flash CFW or Restore Factory.&#10;&#10;2. Inspect Cartridge&#10;   Seat an N64 Game Pak, connect USB OTG, and tap Refresh &amp; Scan or Inspect Cart.&#10;&#10;3. Dump ROM &amp; Save&#10;   Choose ROM size and export verified .z64 / save files + .sha256 sidecars.&#10;&#10;4. Guarded Write (/WE GPIO 18)&#10;   Complete Step 1 and Step 2 before flashing writable media."
                 android:textColor="@color/text_primary"
                 android:textSize="12sp" />
           </LinearLayout>
