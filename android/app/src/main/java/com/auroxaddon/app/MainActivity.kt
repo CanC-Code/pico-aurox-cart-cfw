@@ -343,7 +343,7 @@ class MainActivity : AppCompatActivity() {
 
     setupSpinner()
     setupButtons()
-    findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchSplitFolders)?.let { sw ->
+    findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.switchSplitFolders)?.let { sw ->
       sw.isChecked = UsbSessionManager.isSplitSubfoldersEnabled(this)
       sw.setOnCheckedChangeListener { _, isChecked ->
         UsbSessionManager.setSplitSubfoldersEnabled(this, isChecked)
